@@ -1,17 +1,49 @@
+import { useMemo, useState } from "react";
 import { Blueprint, EventAnalysis } from "../lib/api";
+import { Insight, insights, welcome } from "../lib/insights";
 import { Ashtakavarga } from "./Ashtakavarga";
-import { Kundli } from "./Kundli";
+import { ChartStyle, Kundli, TransitKundli } from "./Kundli";
+import { Numerology } from "./Numerology";
 
 const fmt = (iso: string, tz: string) =>
   new Date(iso).toLocaleString(undefined, { timeZone: tz, dateStyle: "medium", timeStyle: "short" });
+const DASHA_LABEL: Record<string, string> = { mahadasha: "Mahadasha", antardasha: "Antardasha", pratyantardasha: "Pratyantar" };
 
-export function Results({ data }: { data: Blueprint }) {
+export function Results({ data, greet = false }: { data: Blueprint; greet?: boolean }) {
   const { natal, transits, upcoming } = data;
   const tz = natal.birth.timezone;
+  const [style, setStyle] = useState<ChartStyle>("north");
+  const hello = useMemo(() => welcome(data), [data]);
+  const notes = useMemo(() => insights(data), [data]);
+  const take = (i: number) => notes[i] && <InsightCard key={i} n={notes[i]} />;
   return (
     <div className="results">
       {data.message && <div className={`notice ${data.email_sent === false ? "warn" : ""}`}>{data.message}</div>}
       {natal.warnings.map((w) => <div key={w} className="notice warn">{w}</div>)}
+
+      {greet && (
+        <div className="card welcome reveal">
+          <div className="welcome-glow" />
+          <span className="eyebrow">Your cosmic blueprint is ready</span>
+          <h2>{hello.title}</h2>
+          <p>{hello.text}</p>
+        </div>
+      )}
+
+      <div className="two charts">
+        <Kundli natal={natal} style={style} onStyle={setStyle} />
+        <TransitKundli natal={natal} transits={transits.planets} style={style} />
+      </div>
+
+      <div className="card reveal dasha-strip">
+        {Object.entries(transits.active_dasha).map(([lvl, d]) => (
+          <div key={lvl}><span>{DASHA_LABEL[lvl] ?? lvl}</span><b>{d.lord}</b><small>until {new Date(d.end).toLocaleDateString(undefined, { timeZone: tz, dateStyle: "medium" })}</small></div>
+        ))}
+        <div className="sat"><span>Saturn from Moon</span><b>{transits.sade_sati?.phase ?? "Clear skies"}</b><small>{transits.sade_sati ? "Saturn is testing and strengthening you" : "No Sade Sati, Ashtama or Kantaka Shani now"}</small></div>
+      </div>
+
+      {take(0)}
+
       <div className="card reveal">
         <h2>Natal Blueprint{natal.name ? ` – ${natal.name}` : ""}</h2>
         <p className="muted">{natal.birth.local_iso} · {tz} · {natal.birth.place} · {natal.ayanamsa} {natal.ayanamsa_value.toFixed(4)}°</p>
@@ -33,20 +65,9 @@ export function Results({ data }: { data: Blueprint }) {
           </table>
         </div>
       </div>
-      <div className="two">
-        <Kundli natal={natal} />
-        <div className="card reveal">
-          <h3>Vimshottari Dasha now</h3>
-          <ul>
-            {Object.entries(transits.active_dasha).map(([lvl, d]) => (
-              <li key={lvl}><b>{lvl}</b>: {d.lord} <span className="muted">until {fmt(d.end, tz)}</span></li>
-            ))}
-          </ul>
-          <h3>Saturn from Moon</h3>
-          <p>{transits.sade_sati?.phase ?? "No Sade Sati, Ashtama or Kantaka Shani now."}</p>
-        </div>
-      </div>
-      <Ashtakavarga natal={natal} />
+
+      <div className="insight-pair">{take(1)}{take(2)}</div>
+
       <div className="card reveal">
         <h3>Live transits on your chart</h3>
         <div className="scroll">
@@ -61,9 +82,14 @@ export function Results({ data }: { data: Blueprint }) {
           </table>
         </div>
       </div>
+
+      {take(3)}
+      <Ashtakavarga natal={natal} />
+      <div className="insight-pair">{take(4)}{take(5)}</div>
+
       <div className="card reveal">
-        <h3>Upcoming events you would be alerted about</h3>
-        {upcoming.length === 0 && <p className="muted">Nothing above the alert threshold in the next 45 days.</p>}
+        <h3>Upcoming events you'll be alerted about</h3>
+        {upcoming.length === 0 && <p className="muted">Nothing above the alert threshold in the next 45 days. A calm stretch to build on.</p>}
         <ul className="events">
           {upcoming.map((e) => (
             <li key={e.id}>
@@ -76,29 +102,49 @@ export function Results({ data }: { data: Blueprint }) {
           ))}
         </ul>
       </div>
+
+      <Numerology date={natal.birth.local_iso.slice(0, 10)} name={natal.name} />
+      {notes.length > 6 && <div className="insight-pair">{notes.slice(6).map((n, i) => <InsightCard key={i} n={n} />)}</div>}
+    </div>
+  );
+}
+
+function InsightCard({ n }: { n: Insight }) {
+  return (
+    <div className="card reveal insight">
+      <span className="i-icon" aria-hidden="true">{n.icon}</span>
+      <div><h4>{n.title}</h4><p>{n.text}</p></div>
     </div>
   );
 }
 
 function Analysis({ a }: { a: EventAnalysis }) {
+  const [open, setOpen] = useState(false);
   return (
-    <details className="analysis">
-      <summary>Full analysis for your chart</summary>
-      <div className="tl">
-        <div><span>Begins</span>{a.timeline.start}</div><div><span>Peak</span>{a.timeline.peak}</div><div><span>Settles</span>{a.timeline.end}</div>
-      </div>
-      <h4>Why it matters for your chart</h4>
-      <ul>{a.mechanics.map((m) => <li key={m}>{m}</li>)}</ul>
-      <h4>How it manifests</h4>
-      <ul>{a.domains.map((d) => <li key={d.domain}><b>{d.domain}</b> <span className="muted">({d.houses})</span>: {d.text}</li>)}</ul>
-      {a.deep.map((b) => (
-        <div key={b.title}><h4>{b.title}</h4><ul>{b.items.map((x) => <li key={x}>{x}</li>)}</ul></div>
-      ))}
-      <div className="three">
-        <div><h4 className="ok">Do</h4><ul>{a.dos.map((x) => <li key={x}>{x}</li>)}</ul></div>
-        <div><h4 className="bad">Avoid</h4><ul>{a.donts.map((x) => <li key={x}>{x}</li>)}</ul></div>
-        <div><h4 className="gold">Remedies</h4><ul>{a.remedies.map((x) => <li key={x}>{x}</li>)}</ul></div>
-      </div>
-    </details>
+    <div className={`analysis ${open ? "open" : ""}`}>
+      <button className="toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="chev" aria-hidden="true">▸</span>{open ? "Close full analysis" : "Open full analysis"}
+      </button>
+      {open && (
+        <div className="analysis-body">
+          <div className="tl">
+            <div><span>Begins</span>{a.timeline.start}</div><div><span>Peak</span>{a.timeline.peak}</div><div><span>Settles</span>{a.timeline.end}</div>
+          </div>
+          <h4>Why it matters for your chart</h4>
+          <ul>{a.mechanics.map((m) => <li key={m}>{m}</li>)}</ul>
+          <h4>How it manifests</h4>
+          <ul>{a.domains.map((d) => <li key={d.domain}><b>{d.domain}</b> <span className="muted">({d.houses})</span>: {d.text}</li>)}</ul>
+          {a.deep.map((b) => (
+            <div key={b.title}><h4>{b.title}</h4><ul>{b.items.map((x) => <li key={x}>{x}</li>)}</ul></div>
+          ))}
+          <div className="three">
+            <div><h4 className="ok">Do</h4><ul>{a.dos.map((x) => <li key={x}>{x}</li>)}</ul></div>
+            <div><h4 className="bad">Avoid</h4><ul>{a.donts.map((x) => <li key={x}>{x}</li>)}</ul></div>
+            <div><h4 className="gold">Remedies</h4><ul>{a.remedies.map((x) => <li key={x}>{x}</li>)}</ul></div>
+          </div>
+          <button className="link close-bottom" onClick={() => setOpen(false)}>Close full analysis</button>
+        </div>
+      )}
+    </div>
   );
 }

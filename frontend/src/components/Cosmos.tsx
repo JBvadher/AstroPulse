@@ -1,26 +1,85 @@
-import { useEffect, useRef } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 
 const reduced = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-/** Full-screen animated starfield: twinkling, slowly drifting stars, mouse parallax and the odd shooting star. */
+/**
+ * Full-screen galaxy: a slowly turning Milky Way band with nebulae and dust lanes, thousands of
+ * twinkling stars in three parallax layers, drifting cosmic dust and frequent shooting stars.
+ */
 export function Starfield() {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const c = ref.current!;
     const ctx = c.getContext("2d")!;
-    let w = 0, h = 0, raf = 0, mx = 0, my = 0;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    type Star = { x: number; y: number; z: number; r: number; p: number; hue: number };
-    let stars: Star[] = [];
-    let shooter: { x: number; y: number; vx: number; vy: number; life: number } | null = null;
+    let w = 0, h = 0, raf = 0, mx = 0, my = 0, diag = 0;
+    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    type Star = { x: number; y: number; z: number; r: number; p: number; hue: number; sat: number; bright: boolean };
+    type Shooter = { x: number; y: number; vx: number; vy: number; life: number; len: number };
+    type Dust = { x: number; y: number; vx: number; vy: number; r: number; hue: number; p: number };
+    let stars: Star[] = [], dust: Dust[] = [], shooters: Shooter[] = [];
+    let galaxy: HTMLCanvasElement | null = null;
+    const paintGalaxy = () => {
+      diag = Math.ceil(Math.hypot(w, h));
+      galaxy = document.createElement("canvas");
+      galaxy.width = galaxy.height = diag;
+      const g = galaxy.getContext("2d")!;
+      const cx = diag / 2, cy = diag / 2, ang = -0.48, ca = Math.cos(ang), sa = Math.sin(ang);
+      const band = diag * 0.075;
+      const gauss = () => (Math.random() + Math.random() + Math.random() + Math.random() - 2) / 2;
+      const at = (t: number, off: number) => [cx + ca * t - sa * off, cy + sa * t + ca * off];
+      g.globalCompositeOperation = "lighter";
+      // Diffuse glow and nebulae along the band
+      for (let i = 0; i < 70; i++) {
+        const t = (Math.random() - 0.5) * diag, [x, y] = at(t, gauss() * band * 1.2);
+        const r = band * (0.6 + Math.random() * 1.8);
+        const hue = [265, 220, 300, 195, 30][Math.floor(Math.random() * 5)];
+        const grd = g.createRadialGradient(x, y, 0, x, y, r);
+        grd.addColorStop(0, `hsla(${hue}, 80%, 62%, ${0.05 + Math.random() * 0.06})`);
+        grd.addColorStop(1, "hsla(0,0%,0%,0)");
+        g.fillStyle = grd; g.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+      // Galactic core glow
+      const [kx, ky] = at(diag * 0.12, 0);
+      const core = g.createRadialGradient(kx, ky, 0, kx, ky, band * 3.2);
+      core.addColorStop(0, "rgba(255,226,180,.20)"); core.addColorStop(0.4, "rgba(255,170,120,.07)"); core.addColorStop(1, "rgba(0,0,0,0)");
+      g.fillStyle = core; g.fillRect(kx - band * 4, ky - band * 4, band * 8, band * 8);
+      // Unresolved star clouds: thousands of faint points concentrated on the band
+      const n = Math.round(diag * 9);
+      for (let i = 0; i < n; i++) {
+        const t = (Math.random() - 0.5) * diag, off = gauss() * band * (Math.random() < 0.15 ? 3 : 1);
+        const [x, y] = at(t, off);
+        const a = 0.15 + Math.random() * 0.5, warm = Math.random() < 0.35;
+        g.fillStyle = warm ? `rgba(255,225,190,${a})` : `rgba(205,215,255,${a})`;
+        const s = Math.random() < 0.97 ? dpr * 0.7 : dpr * 1.4;
+        g.fillRect(x, y, s, s);
+      }
+      // Dark dust lanes through the middle of the band
+      g.globalCompositeOperation = "destination-out";
+      for (let i = 0; i < 46; i++) {
+        const t = (Math.random() - 0.5) * diag, [x, y] = at(t, gauss() * band * 0.35);
+        const r = band * (0.25 + Math.random() * 0.6);
+        const grd = g.createRadialGradient(x, y, 0, x, y, r);
+        grd.addColorStop(0, "rgba(0,0,0,.45)"); grd.addColorStop(1, "rgba(0,0,0,0)");
+        g.fillStyle = grd; g.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+    };
     const resize = () => {
-      w = c.width = innerWidth * dpr; h = c.height = innerHeight * dpr;
+      w = c.width = Math.round(innerWidth * dpr); h = c.height = Math.round(innerHeight * dpr);
       c.style.width = `${innerWidth}px`; c.style.height = `${innerHeight}px`;
-      const n = Math.round((innerWidth * innerHeight) / 4200);
-      stars = Array.from({ length: n }, () => ({
-        x: Math.random() * w, y: Math.random() * h, z: Math.random() * 0.9 + 0.1,
-        r: (Math.random() * 1.2 + 0.3) * dpr, p: Math.random() * Math.PI * 2, hue: [220, 260, 45, 190][Math.floor(Math.random() * 4)],
+      const n = Math.min(4200, Math.round((innerWidth * innerHeight) / 650));
+      stars = Array.from({ length: n }, () => {
+        const z = Math.pow(Math.random(), 2.2) * 0.95 + 0.05;
+        return {
+          x: Math.random() * w, y: Math.random() * h, z, r: (Math.random() * 0.9 + 0.35) * dpr * (0.5 + z),
+          p: Math.random() * Math.PI * 2, hue: [220, 210, 260, 45, 30, 190][Math.floor(Math.random() * 6)], sat: 40 + Math.random() * 60,
+          bright: Math.random() < 0.012,
+        };
+      });
+      dust = Array.from({ length: 26 }, () => ({
+        x: Math.random() * w, y: Math.random() * h, vx: (Math.random() - 0.5) * 0.18 * dpr, vy: (Math.random() - 0.5) * 0.12 * dpr,
+        r: (30 + Math.random() * 90) * dpr, hue: [265, 200, 320][Math.floor(Math.random() * 3)], p: Math.random() * 6,
       }));
+      paintGalaxy();
     };
     const move = (e: PointerEvent) => { mx = e.clientX / innerWidth - 0.5; my = e.clientY / innerHeight - 0.5; };
     const still = reduced();
@@ -28,40 +87,72 @@ export function Starfield() {
     const frame = () => {
       t += 1;
       ctx.clearRect(0, 0, w, h);
+      if (galaxy) {
+        ctx.save();
+        ctx.translate(w / 2 + mx * 12 * dpr, h / 2 + my * 12 * dpr);
+        ctx.rotate(still ? 0 : t * 0.00003);
+        ctx.globalAlpha = 0.95;
+        ctx.drawImage(galaxy, -diag / 2, -diag / 2);
+        ctx.restore();
+      }
+      // Drifting nebula dust
+      ctx.globalCompositeOperation = "lighter";
+      for (const d of dust) {
+        if (!still) { d.x += d.vx; d.y += d.vy; if (d.x < -d.r) d.x = w + d.r; if (d.x > w + d.r) d.x = -d.r; if (d.y < -d.r) d.y = h + d.r; if (d.y > h + d.r) d.y = -d.r; }
+        const a = 0.025 + 0.02 * Math.sin(t * 0.01 + d.p);
+        const grd = ctx.createRadialGradient(d.x, d.y, 0, d.x, d.y, d.r);
+        grd.addColorStop(0, `hsla(${d.hue}, 80%, 65%, ${a})`); grd.addColorStop(1, "hsla(0,0%,0%,0)");
+        ctx.fillStyle = grd; ctx.fillRect(d.x - d.r, d.y - d.r, d.r * 2, d.r * 2);
+      }
+      ctx.globalCompositeOperation = "source-over";
       for (const s of stars) {
-        if (!still) { s.y -= s.z * 0.06 * dpr; if (s.y < 0) s.y = h; }
-        const tw = still ? 0.8 : 0.55 + 0.45 * Math.sin(t * 0.02 * s.z + s.p);
-        const x = s.x + mx * 30 * s.z * dpr, y = s.y + my * 30 * s.z * dpr;
-        ctx.beginPath();
-        ctx.fillStyle = `hsla(${s.hue}, 90%, 85%, ${tw * s.z})`;
-        ctx.arc(x, y, s.r * (0.6 + s.z * 0.6), 0, Math.PI * 2);
-        ctx.fill();
+        if (!still) { s.x -= s.z * 0.05 * dpr; if (s.x < 0) s.x = w; }
+        const tw = still ? 0.8 : 0.5 + 0.5 * Math.sin(t * 0.03 * (0.3 + s.z) + s.p);
+        const x = s.x + mx * 40 * s.z * dpr, y = s.y + my * 40 * s.z * dpr;
+        const a = tw * (0.35 + s.z * 0.65);
+        ctx.fillStyle = `hsla(${s.hue}, ${s.sat}%, 88%, ${a})`;
+        if (s.r < 1.3 * dpr && !s.bright) { ctx.fillRect(x, y, s.r, s.r); continue; }
+        ctx.beginPath(); ctx.arc(x, y, s.r, 0, Math.PI * 2); ctx.fill();
+        if (s.bright) {
+          const L = s.r * (5 + 4 * tw);
+          ctx.strokeStyle = `hsla(${s.hue}, 90%, 90%, ${a * 0.55})`; ctx.lineWidth = 0.6 * dpr;
+          ctx.beginPath(); ctx.moveTo(x - L, y); ctx.lineTo(x + L, y); ctx.moveTo(x, y - L); ctx.lineTo(x, y + L); ctx.stroke();
+          const grd = ctx.createRadialGradient(x, y, 0, x, y, s.r * 5);
+          grd.addColorStop(0, `hsla(${s.hue}, 90%, 85%, ${a * 0.35})`); grd.addColorStop(1, "hsla(0,0%,0%,0)");
+          ctx.fillStyle = grd; ctx.fillRect(x - s.r * 5, y - s.r * 5, s.r * 10, s.r * 10);
+        }
       }
       if (!still) {
-        if (!shooter && Math.random() < 0.004) {
-          shooter = { x: Math.random() * w * 0.7, y: Math.random() * h * 0.3, vx: (6 + Math.random() * 6) * dpr, vy: (2 + Math.random() * 3) * dpr, life: 1 };
+        if (shooters.length < 3 && Math.random() < 0.012) {
+          const dir = Math.random() < 0.7 ? 1 : -1;
+          shooters.push({ x: dir > 0 ? Math.random() * w * 0.6 : w * (0.4 + Math.random() * 0.6), y: Math.random() * h * 0.45,
+            vx: dir * (7 + Math.random() * 8) * dpr, vy: (2 + Math.random() * 4) * dpr, life: 1, len: 10 + Math.random() * 12 });
         }
-        if (shooter) {
-          const g = ctx.createLinearGradient(shooter.x, shooter.y, shooter.x - shooter.vx * 14, shooter.y - shooter.vy * 14);
-          g.addColorStop(0, `rgba(255,255,255,${shooter.life})`); g.addColorStop(1, "rgba(160,140,255,0)");
-          ctx.strokeStyle = g; ctx.lineWidth = 1.6 * dpr; ctx.beginPath();
-          ctx.moveTo(shooter.x, shooter.y); ctx.lineTo(shooter.x - shooter.vx * 14, shooter.y - shooter.vy * 14); ctx.stroke();
-          shooter.x += shooter.vx; shooter.y += shooter.vy; shooter.life -= 0.015;
-          if (shooter.life <= 0 || shooter.x > w || shooter.y > h) shooter = null;
-        }
+        shooters = shooters.filter((sh) => {
+          const tx = sh.x - sh.vx * sh.len, ty = sh.y - sh.vy * sh.len;
+          const g = ctx.createLinearGradient(sh.x, sh.y, tx, ty);
+          g.addColorStop(0, `rgba(255,255,255,${sh.life})`); g.addColorStop(0.3, `rgba(190,170,255,${sh.life * 0.5})`); g.addColorStop(1, "rgba(160,140,255,0)");
+          ctx.strokeStyle = g; ctx.lineWidth = 1.6 * dpr; ctx.beginPath(); ctx.moveTo(sh.x, sh.y); ctx.lineTo(tx, ty); ctx.stroke();
+          ctx.fillStyle = `rgba(255,255,255,${sh.life})`; ctx.beginPath(); ctx.arc(sh.x, sh.y, 1.4 * dpr, 0, Math.PI * 2); ctx.fill();
+          sh.x += sh.vx; sh.y += sh.vy; sh.life -= 0.013;
+          return sh.life > 0 && sh.x > -50 && sh.x < w + 50 && sh.y < h + 50;
+        });
         raf = requestAnimationFrame(frame);
       }
     };
     resize(); frame();
-    addEventListener("resize", resize); addEventListener("pointermove", move);
+    let rt = 0;
+    const onResize = () => { clearTimeout(rt); rt = window.setTimeout(resize, 200); };
+    addEventListener("resize", onResize); addEventListener("pointermove", move);
     const vis = () => { cancelAnimationFrame(raf); if (!document.hidden && !still) raf = requestAnimationFrame(frame); };
     document.addEventListener("visibilitychange", vis);
-    return () => { cancelAnimationFrame(raf); removeEventListener("resize", resize); removeEventListener("pointermove", move); document.removeEventListener("visibilitychange", vis); };
+    return () => { cancelAnimationFrame(raf); clearTimeout(rt); removeEventListener("resize", onResize); removeEventListener("pointermove", move); document.removeEventListener("visibilitychange", vis); };
   }, []);
   return (
     <div className="cosmos" aria-hidden="true">
       <div className="aurora a1" /><div className="aurora a2" /><div className="aurora a3" />
       <canvas ref={ref} />
+      <div className="planet-bg" />
       <div className="grain" />
     </div>
   );
@@ -168,4 +259,46 @@ export function useSpotlight() {
     addEventListener("pointermove", on, { passive: true });
     return () => removeEventListener("pointermove", on);
   }, []);
+}
+
+/** Accessible popup: Esc and backdrop close it, page scroll is locked while open, focus moves inside. */
+export function Modal({ open, onClose, label, children }: { open: boolean; onClose: () => void; label: string; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close.current(); };
+    addEventListener("keydown", key);
+    setTimeout(() => box.current?.querySelector<HTMLElement>("input, select, button")?.focus(), 60);
+    return () => { document.body.style.overflow = prev; removeEventListener("keydown", key); };
+  }, [open]);
+  if (!open) return null;
+  return (
+    <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={label} ref={box}>
+        <button className="modal-x" onClick={onClose} aria-label="Close">×</button>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** Slowly cycling "did you know" line of real astronomy and Jyotish facts. */
+export function FactTicker({ items }: { items: string[] }) {
+  const [i, setI] = useState(() => Math.floor(Math.random() * items.length));
+  useEffect(() => {
+    if (reduced()) return;
+    const t = setInterval(() => setI((x) => (x + 1) % items.length), 7000);
+    return () => clearInterval(t);
+  }, [items]);
+  return (
+    <div className="fact" aria-live="polite">
+      <span className="fact-tag">Did you know</span>
+      <span key={i} className="fact-text">{items[i]}</span>
+      <button className="link" onClick={() => setI((i + 1) % items.length)} aria-label="Next fact">Next</button>
+    </div>
+  );
 }

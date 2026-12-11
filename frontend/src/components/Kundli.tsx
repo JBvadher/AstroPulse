@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Natal } from "../lib/api";
+import { Natal, TransitRow } from "../lib/api";
 
 const ABBR: Record<string, string> = { Sun: "Su", Moon: "Mo", Mars: "Ma", Mercury: "Me", Jupiter: "Ju", Venus: "Ve", Saturn: "Sa", Rahu: "Ra", Ketu: "Ke" };
 const SIGNS = ["Ar", "Ta", "Ge", "Cn", "Le", "Vi", "Li", "Sc", "Sg", "Cp", "Aq", "Pi"];
@@ -55,20 +55,46 @@ function North({ lagna, bySign }: { lagna: number; bySign: string[][] }) {
   );
 }
 
-export function Kundli({ natal }: { natal: Natal }) {
+export type ChartStyle = "south" | "north";
+
+export function ChartFrame({ style, lagna, bySign }: { style: ChartStyle; lagna: number; bySign: string[][] }) {
+  return style === "north" ? <North lagna={lagna} bySign={bySign} /> : <South lagna={lagna} bySign={bySign} />;
+}
+
+export function Kundli({ natal, style, onStyle }: { natal: Natal; style: ChartStyle; onStyle: (s: ChartStyle) => void }) {
   const [div, setDiv] = useState<Div>("D1");
-  const [style, setStyle] = useState<"south" | "north">("north");
   const data = placements(natal, div);
   return (
-    <div className="card reveal">
+    <div className="card reveal chart-card">
       <div className="toolbar">
-        <h3>{div === "D1" ? "Rashi (D1)" : div === "D9" ? "Navamsa (D9)" : "Dasamsa (D10)"}</h3>
+        <h3>{div === "D1" ? "Rashi chart (D1)" : div === "D9" ? "Navamsa (D9)" : "Dasamsa (D10)"}</h3>
         <div className="seg">
           {(["D1", "D9", "D10"] as Div[]).map((d) => <button key={d} className={d === div ? "on" : ""} onClick={() => setDiv(d)}>{d}</button>)}
-          <button onClick={() => setStyle(style === "north" ? "south" : "north")}>{style === "north" ? "South Indian" : "North Indian"}</button>
+          <button onClick={() => onStyle(style === "north" ? "south" : "north")} title="Switch chart style">{style === "north" ? "South" : "North"}</button>
         </div>
       </div>
-      {style === "north" ? <North {...data} /> : <South {...data} />}
+      <p className="muted chart-note">Your birth sky, frozen at the moment you arrived.</p>
+      <ChartFrame style={style} {...data} />
+    </div>
+  );
+}
+
+/** Today's planets (Gochara) drawn on the natal Lagna, so houses line up with the Rashi chart. */
+export function TransitKundli({ natal, transits, style }: { natal: Natal; transits: Record<string, TransitRow>; style: ChartStyle }) {
+  const lagna = natal.lagna.sign_index;
+  const bySign: string[][] = Array.from({ length: 12 }, () => []);
+  for (const [p, t] of Object.entries(transits)) {
+    const sign = (lagna + t.house_from_lagna - 1) % 12;
+    bySign[sign].push((ABBR[p] ?? p.slice(0, 2)) + (t.retrograde && p !== "Rahu" && p !== "Ketu" ? "ᴿ" : ""));
+  }
+  return (
+    <div className="card reveal chart-card transit">
+      <div className="toolbar">
+        <h3>Transit chart (today)</h3>
+        <span className="live-dot">Live</span>
+      </div>
+      <p className="muted chart-note">Where the planets are right now, placed in your houses.</p>
+      <ChartFrame style={style} lagna={lagna} bySign={bySign} />
     </div>
   );
 }
