@@ -41,20 +41,82 @@ export interface Blueprint {
   email_sent?: boolean;
 }
 
-async function post<T>(path: string, body: unknown): Promise<T> {
-  if (!API_URL) throw new Error("VITE_API_URL is not configured for this build.");
-  const r = await fetch(`${API_URL}${path}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error ?? `Request failed (${r.status})`);
-  return data as T;
+// ---------------------------------------------------------------- session
+const TOKEN_KEY = "astropulse.session";
+export interface Session { token: string; email: string; is_admin: boolean }
+
+export function getSession(): Session | null {
+  try { return JSON.parse(localStorage.getItem(TOKEN_KEY) ?? "null"); } catch { return null; }
+}
+export function setSession(s: Session | null) {
+  if (s) localStorage.setItem(TOKEN_KEY, JSON.stringify(s)); else localStorage.removeItem(TOKEN_KEY);
+  window.dispatchEvent(new Event("astropulse-session"));
 }
 
+export class ApiError extends Error { constructor(msg: string, public status: number) { super(msg); } }
+
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if (!API_URL) throw new Error("VITE_API_URL is not configured for this build.");
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers["content-type"] = "application/json";
+  const s = getSession();
+  if (s) headers["authorization"] = `Bearer ${s.token}`;
+  const r = await fetch(`${API_URL}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && s) setSession(null);
+  if (!r.ok) throw new ApiError(data.error ?? `Request failed (${r.status})`, r.status);
+  return data as T;
+}
+const post = <T,>(path: string, body: unknown) => request<T>("POST", path, body);
+
 export const previewChart = (b: BirthInput) => post<Blueprint>("/api/preview-chart", b);
-export const registerChart = (b: BirthInput) => post<Blueprint>("/api/register-chart", b);
+export const registerChart = (b: BirthInput) => post<Blueprint & { user_id: string; status: string }>("/api/register-chart", b);
+
+// ---------------------------------------------------------------- auth & account
+export const startLogin = (email: string) => post<{ message: string }>("/api/auth/start", { email });
+export const verifyLogin = (email: string, code: string) => post<Session>("/api/auth/verify", { email, code });
+export const logout = () => post("/api/auth/logout", {}).catch(() => undefined).finally(() => setSession(null));
+
+export interface ChartSummary {
+  user_id: string; name?: string; status: string; min_severity?: number; created_at?: string; confirmed_at?: string;
+  last_alert_at?: string; alerts_sent?: number; lagna?: string; moon?: string;
+  birth: { date: string; time: string; place?: string; latitude: number | string; longitude: number | string; timezone?: string; ayanamsa?: string; name?: string };
+}
+export interface Me { email: string; is_admin: boolean; charts: ChartSummary[] }
+export const getMe = () => request<Me>("GET", "/api/me");
+export const getMyChart = (id: string) => request<Blueprint & { chart: ChartSummary }>("GET", `/api/me/charts/${id}`);
+export const updateChart = (id: string, patch: Record<string, unknown>) =>
+  request<{ chart: ChartSummary }>("PATCH", `/api/me/charts/${id}`, patch);
+export const deleteChart = (id: string) => request("DELETE", `/api/me/charts/${id}`);
+export const startEmailChange = (new_email: string) => post<{ message: string }>("/api/me/email/start", { new_email });
+export const verifyEmailChange = (new_email: string, code: string) => post<Me>("/api/me/email/verify", { new_email, code });
+
+export function chartToInput(c: ChartSummary): BirthInput {
+  return { name: c.name || c.birth.name || "", date: c.birth.date, time: String(c.birth.time).slice(0, 8),
+    place: c.birth.place, latitude: Number(c.birth.latitude), longitude: Number(c.birth.longitude), ayanamsa: c.birth.ayanamsa ?? "lahiri" };
+}
+
+// ---------------------------------------------------------------- local autofill (this device only)
+const LAST_KEY = "astropulse.lastBirth";
+export function rememberBirth(b: BirthInput) {
+  try { localStorage.setItem(LAST_KEY, JSON.stringify({ ...b, email: undefined })); } catch { /* private mode */ }
+}
+export function lastBirth(): BirthInput | null {
+  try { return JSON.parse(localStorage.getItem(LAST_KEY) ?? "null"); } catch { return null; }
+}
+export function forgetBirth() { localStorage.removeItem(LAST_KEY); }
+
+// ---------------------------------------------------------------- admin
+export const admin = {
+  overview: () => request<any>("GET", "/api/admin/overview"),
+  subscribers: () => request<{ subscribers: any[] }>("GET", "/api/admin/subscribers"),
+  subscriber: (id: string) => request<any>("GET", `/api/admin/subscribers/${id}`),
+  emails: (days: number, kind = "") => request<{ emails: any[] }>("GET", `/api/admin/emails?days=${days}${kind ? `&kind=${kind}` : ""}`),
+  email: (pk: string, sk: string) => request<{ email: any; html: string | null }>("GET", `/api/admin/email?pk=${encodeURIComponent(pk)}&sk=${encodeURIComponent(sk)}`),
+  audit: (days: number) => request<{ audit: any[] }>("GET", `/api/admin/audit?days=${days}`),
+  runs: () => request<{ runs: any[] }>("GET", "/api/admin/runs"),
+  runWorker: () => post<{ message: string }>("/api/admin/run-worker", {}),
+};
 
 export interface Place { label: string; lat: number; lon: number }
 

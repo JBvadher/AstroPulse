@@ -50,6 +50,16 @@ def new_token() -> str:
 
 # --- HTTP ---------------------------------------------------------------------------
 
+def json_default(o):
+    """DynamoDB returns Decimals: send whole numbers as int, others as float."""
+    from decimal import Decimal
+    if isinstance(o, Decimal):
+        return int(o) if o == o.to_integral_value() else float(o)
+    if isinstance(o, (set, frozenset)):
+        return sorted(o)
+    return str(o)
+
+
 def response(status: int, body, content_type: str = "application/json", extra_headers: dict | None = None) -> dict:
     headers = {"Content-Type": content_type, "Cache-Control": "no-store"}
     if extra_headers:
@@ -57,7 +67,7 @@ def response(status: int, body, content_type: str = "application/json", extra_he
     return {
         "statusCode": status,
         "headers": headers,
-        "body": body if isinstance(body, str) else json.dumps(body, default=str),
+        "body": body if isinstance(body, str) else json.dumps(body, default=json_default),
     }
 
 

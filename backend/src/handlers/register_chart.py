@@ -13,12 +13,11 @@ import uuid
 from boto3.dynamodb.conditions import Key
 
 from engine import ephemeris as eph
-from engine.mailer import send_email
 from engine.synthesizer import render_welcome
 from engine.transit_scanner import Event
 from engine.jyotish_core import fmt_lon, nakshatra_info
 
-from . import common
+from . import activity, auth, common
 from .charts import blueprint_response, natal_from_birth
 
 IP_LIMIT_PER_HOUR = int(os.environ.get("REGISTER_IP_LIMIT_PER_HOUR", "10"))
@@ -34,11 +33,17 @@ def handler(event, _context):
     ip = common.client_ip(event)
     if common.rate_limited(f"register#{ip}", IP_LIMIT_PER_HOUR):
         return _bad("Too many registrations from this address. Please try again later.", 429)
+    session = auth.session_from_event(event)
     try:
-        inp = common.validate_birth_input(common.parse_json_body(event), require_email=True)
+        body = common.parse_json_body(event)
+        if session and not body.get("email"):
+            body["email"] = session["email"]
+        inp = common.validate_birth_input(body, require_email=True)
         inp = common.resolve_location(inp)
     except ValueError as exc:
         return _bad(str(exc))
+    # A signed-in user proved they own their address, so their charts skip the confirmation email.
+    verified = bool(session and session["email"] == inp["email"])
 
     users = common.users_table()
     existing = users.query(IndexName="EmailIndex", KeyConditionExpression=Key("email").eq(inp["email"]),
@@ -53,6 +58,19 @@ def handler(event, _context):
     natal = natal_from_birth(inp)
     now = common.now_utc()
     view = blueprint_response(natal, now)
+
+    if same and verified and same.get("status") != "active":
+        users.update_item(Key={"user_id": same["user_id"]},
+                          UpdateExpression="SET #s = :s, confirmed_at = :t, natal_json = :n, engine_version = :v",
+                          ExpressionAttributeNames={"#s": "status"},
+                          ExpressionAttributeValues={":s": "active", ":t": now.isoformat(), ":v": natal["engine_version"],
+                                                     ":n": json.dumps(natal, separators=(",", ":"))})
+        activity.audit("chart_confirmed", inp["email"], same["user_id"], ip, via="session")
+        same["status"] = "active"
+        return common.response(200, {
+            "user_id": same["user_id"], "status": "active", "email_sent": False,
+            "message": "This chart is now active. Alerts will arrive at your email.", **view,
+        })
 
     if same and same.get("status") == "active":
         # Already confirmed and tracked: show the chart, don't email again.
@@ -74,27 +92,33 @@ def handler(event, _context):
     else:
         user_id = str(uuid.uuid4())
         token = common.new_token()
-        users.put_item(Item={
+        extra = {"confirmed_at": now.isoformat()} if verified else {}
+        users.put_item(Item={**extra,
             "user_id": user_id,
             "email": inp["email"],
             "name": inp["name"] or "",
             "birth": json.loads(json.dumps(inp), parse_float=str),
             "natal_json": json.dumps(natal, separators=(",", ":")),
             "engine_version": natal["engine_version"],
-            "status": "pending",
+            "status": "active" if verified else "pending",
             "token": token,
             "created_at": now.isoformat(),
             "source_ip": ip,
         })
+        activity.audit("signup", inp["email"], user_id, ip, place=inp.get("place"), verified=verified)
 
     base = common.api_base(event)
     unsub = common.unsubscribe_url(base, user_id, token)
     conf = common.confirm_url(base, user_id, token)
     upcoming = [Event(**{k: v for k, v in e.items() if k not in ("key", "id")}) for e in view["upcoming"]]
-    subject, html_body, text = render_welcome(natal, view["transits"], upcoming, conf, unsub)
-    email_sent, message = True, "Check your inbox (and Spam) and confirm your email to activate transit alerts."
+    subject, html_body, text = render_welcome(natal, view["transits"], upcoming, None if verified else conf, unsub)
+    if verified:
+        email_sent, message = True, "Chart saved and alerts are active. We emailed you its Natal Blueprint."
+    else:
+        email_sent, message = True, "Check your inbox (and Spam) and confirm your email to activate transit alerts."
     try:
-        send_email(inp["email"], subject, html_body, text, unsub)
+        activity.send_and_log("welcome", inp["email"], subject, html_body, text, unsub, user_id=user_id,
+                              events=upcoming[:8])
     except Exception as exc:  # noqa: BLE001 - registration still succeeds; user sees the chart
         common.log.exception("welcome email failed")
         email_sent = False
@@ -106,7 +130,7 @@ def handler(event, _context):
 
     return common.response(201 if not same else 200, {
         "user_id": user_id,
-        "status": "pending_confirmation",
+        "status": "active" if verified else "pending_confirmation",
         "email_sent": email_sent,
         "resent": bool(same),
         "message": message,
