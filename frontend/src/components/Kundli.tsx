@@ -121,20 +121,12 @@ export function TransitKundli({ natal, transits, style }: { natal: Natal; transi
       <ChartFrame style={style} lagna={lagna} bySign={bySign} />
       <Legend good="Working well for you" mid="Mixed" bad="Testing you" />
       {next.length > 0 && (
-        <div className="next-moves">
-          <h4>What moves next</h4>
-          <ul>
-            {next.map((n) => {
-              const house = ((n.to - lagna + 12) % 12) + 1;
-              return (
-                <li key={n.planet}>
-                  <b>{n.planet}</b> {n.backward && n.planet !== "Rahu" && n.planet !== "Ketu" ? "slips back into" : "enters"} {FULL_SIGNS[n.to]} <span className="muted">· your {ordinal(house)} house</span>
-                  <time>{when(n.ms)}</time>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
+        <p className="next-line">
+          <span>Next:</span>
+          {next.slice(0, 2).map((n) => (
+            <span key={n.planet}><b>{n.planet}</b> → {FULL_SIGNS[n.to]} <small>({ordinal(((n.to - lagna + 12) % 12) + 1)} house) · {when(n.ms)}</small></span>
+          ))}
+        </p>
       )}
     </div>
   );

@@ -50,7 +50,7 @@ export default function App() {
               <a href="#/account" className="nav-account" aria-label="My account"><span className="hide-xs">My account</span><span className="show-xs">👤</span></a>
             </>
           ) : <a href="#/login">Log in</a>}
-          <button className="nav-cta" onClick={primary}>{session ? "My blueprint" : "Get my chart"}</button>
+          {!session && <button className="nav-cta" onClick={primary}>Get my chart</button>}
         </div>
       </nav>
       {!API_URL && <div className="notice warn">This build has no VITE_API_URL configured, so charts cannot be computed yet.</div>}
@@ -74,6 +74,7 @@ function Home({ signedIn, formOpen, setFormOpen, cta }: { signedIn: string | nul
   const [formKey, setFormKey] = useState(0);
   const [saved, setSaved] = useState<ChartSummary[]>([]);
   const resultsRef = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
 
   const refreshSaved = () => getMe().then((m) => { setSaved(m.charts); return m.charts; }).catch(() => [] as ChartSummary[]);
   useEffect(() => {
@@ -105,7 +106,7 @@ function Home({ signedIn, formOpen, setFormOpen, cta }: { signedIn: string | nul
   const hasSaved = !!(signedIn && saved.length);
   return (
     <>
-      <header className="hero">
+      <header className={`hero ${wide ? "wide" : ""}`}>
         <div className="hero-copy">
           <span className="eyebrow">Vedic astrology, live</span>
           <h1>Astro Pulse</h1>
@@ -121,7 +122,7 @@ function Home({ signedIn, formOpen, setFormOpen, cta }: { signedIn: string | nul
           <p className="muted trust">Free · Takes 30 seconds · Your exact chart, not your sun sign</p>
         </div>
         <div className="hero-art">
-          <Suspense fallback={<ZodiacWheel size={320} />}><SolarSystem3D /></Suspense>
+          <Suspense fallback={<ZodiacWheel size={320} />}><SolarSystem3D onWide={setWide} /></Suspense>
         </div>
       </header>
       <FactTicker items={FACTS} />

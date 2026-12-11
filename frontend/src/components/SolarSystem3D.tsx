@@ -43,30 +43,34 @@ function toScene([x, y, z]: [number, number, number]) {
   return new THREE.Vector3(x * k, z * k * 2.2, -y * k);
 }
 const sizeOf = (km: number) => 0.55 * Math.pow(km / 6371, 0.45);
-const SUN_R = 2.6, RING_R = 38, FIT_R = 51;
+const SUN_R = 2.6, RING_R = 38;
 
 function rand(seed: number) { let s = seed; return () => ((s = (s * 16807) % 2147483647) / 2147483647); }
 
 function planetTexture(kind: TexKind, base: string) {
+  const W = 1024, H = 512;
   const c = document.createElement("canvas");
-  c.width = 512; c.height = 256;
+  c.width = W; c.height = H;
   const g = c.getContext("2d")!;
   const r = rand(kind.length * 9973 + base.length);
-  g.fillStyle = base; g.fillRect(0, 0, 512, 256);
+  g.fillStyle = base; g.fillRect(0, 0, W, H);
   if (kind === "jupiter" || kind === "saturn") {
     const bands = kind === "jupiter" ? ["#c99b6d", "#f1dcc0", "#b9835a", "#efe3cf", "#a8714c", "#f5e7d0", "#d4a77c"] : ["#e9d6a8", "#d8bd86", "#f2e4bf", "#cdb27a", "#efdcb0"];
     let y = 0;
-    while (y < 256) { const h = 6 + r() * 22; g.fillStyle = bands[Math.floor(r() * bands.length)]; g.globalAlpha = 0.85; g.fillRect(0, y, 512, h); y += h; }
+    while (y < H) { const h = 10 + r() * 40; g.fillStyle = bands[Math.floor(r() * bands.length)]; g.globalAlpha = 0.85; g.fillRect(0, y, W, h); y += h; }
+    // soft turbulence along the bands
+    g.globalAlpha = 0.18;
+    for (let i = 0; i < 400; i++) { g.fillStyle = bands[Math.floor(r() * bands.length)]; g.beginPath(); g.ellipse(r() * W, r() * H, 10 + r() * 40, 2 + r() * 5, 0, 0, Math.PI * 2); g.fill(); }
     g.globalAlpha = 1;
-    if (kind === "jupiter") { g.fillStyle = "#c0603e"; g.beginPath(); g.ellipse(330, 160, 30, 14, 0, 0, Math.PI * 2); g.fill(); }
+    if (kind === "jupiter") { g.fillStyle = "#c0603e"; g.beginPath(); g.ellipse(660, 320, 60, 28, 0, 0, Math.PI * 2); g.fill(); }
   } else {
     const spots = kind === "earth" ? ["#2f7d4a", "#3f8f53", "#c9b37e", "#ffffff"] : kind === "mars" ? ["#9c3f22", "#c8603a", "#7a2e18", "#f0e6e0"]
       : kind === "venus" ? ["#f7e7c0", "#e6c88e", "#fff3d6"] : kind === "sun" ? ["#ffd27a", "#ff9a2e", "#fff0c0", "#ff7a18"] : ["#8d867f", "#a39b92", "#6f6962", "#c2bab0"];
-    for (let i = 0; i < (kind === "earth" ? 70 : 260); i++) {
+    for (let i = 0; i < (kind === "earth" ? 140 : 520); i++) {
       g.fillStyle = spots[Math.floor(r() * spots.length)]; g.globalAlpha = kind === "venus" ? 0.25 : kind === "sun" ? 0.35 : 0.55;
-      g.beginPath(); g.ellipse(r() * 512, 20 + r() * 216, 4 + r() * (kind === "earth" ? 46 : 18), 3 + r() * (kind === "earth" ? 26 : 12), r() * 3, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.ellipse(r() * W, 40 + r() * (H - 80), 8 + r() * (kind === "earth" ? 92 : 36), 6 + r() * (kind === "earth" ? 52 : 24), r() * 3, 0, Math.PI * 2); g.fill();
     }
-    if (kind === "earth" || kind === "mars") { g.globalAlpha = 0.9; g.fillStyle = "#f4f8ff"; g.fillRect(0, 0, 512, 12); g.fillRect(0, 244, 512, 12); }
+    if (kind === "earth" || kind === "mars") { g.globalAlpha = 0.9; g.fillStyle = "#f4f8ff"; g.fillRect(0, 0, W, 24); g.fillRect(0, H - 24, W, 24); }
     g.globalAlpha = 1;
   }
   const t = new THREE.CanvasTexture(c);
@@ -74,14 +78,18 @@ function planetTexture(kind: TexKind, base: string) {
   return t;
 }
 
-function textSprite(text: string, color: string, size = 1, font = "600 44px Inter, system-ui, sans-serif") {
+let ANISO = 1;
+/** High-resolution text sprite (4x canvas) so labels stay crisp when zoomed in. */
+function textSprite(text: string, color: string, size = 1, font = "600 176px Inter, system-ui, sans-serif") {
   const c = document.createElement("canvas");
-  c.width = 256; c.height = 96;
+  c.width = 1024; c.height = 384;
   const g = c.getContext("2d")!;
   g.font = font; g.textAlign = "center"; g.textBaseline = "middle";
-  g.shadowColor = "rgba(0,0,0,.9)"; g.shadowBlur = 10;
-  g.fillStyle = color; g.fillText(text, 128, 48);
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+  g.shadowColor = "rgba(0,0,0,.9)"; g.shadowBlur = 28;
+  g.fillStyle = color; g.fillText(text, 512, 192);
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = ANISO; tex.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
   s.scale.set(2.8 * size, 1.05 * size, 1);
   return s;
 }
@@ -99,15 +107,16 @@ function glowTexture(inner: string, outer: string) {
 const SPEEDS = [{ label: "Live", days: 1 / 86400 }, { label: "1 week/s", days: 7 }];
 type Heat = "" | "warm" | "stop";
 
-export default function SolarSystem3D() {
+export default function SolarSystem3D({ onWide }: { onWide?: (wide: boolean) => void }) {
   const host = useRef<HTMLDivElement>(null);
   const [speed, setSpeed] = useState(1);
   const [stamp, setStamp] = useState(() => new Date());
   const [selected, setSelected] = useState<string | null>(null);
-  const [exploring, setExploring] = useState(false);
+  const [moved, setMoved] = useState(false);
   const [heat, setHeat] = useState<Heat>("");
+  const [hint, setHint] = useState(true);
   const [failed, setFailed] = useState(false);
-  const api = useRef({ speed: 1, simMs: Date.now(), reset: false, select: (_: string | null) => {}, explore: (_: boolean) => {} });
+  const api = useRef({ speed: 1, simMs: Date.now(), reset: false, select: (_: string | null) => {}, home: () => {} });
   api.current.speed = speed;
   const touch = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
 
@@ -115,35 +124,49 @@ export default function SolarSystem3D() {
     const el = host.current!;
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: !touch, alpha: true, powerPreference: "high-performance" });
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
     } catch {
       setFailed(true);
       return;
     }
     const reduced = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    renderer.setPixelRatio(Math.min(touch ? 1.5 : 2, window.devicePixelRatio || 1));
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     renderer.setClearColor(0x000000, 0);
+    ANISO = renderer.capabilities.getMaxAnisotropy();
     el.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 600);
+    const camera = new THREE.PerspectiveCamera(42, 1, 0.02, 2000);
     const home = new THREE.Vector3(0, 34, 52).normalize();
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true; controls.enablePan = false; controls.enableZoom = false;
+    controls.enableDamping = true; controls.enablePan = false; controls.enableZoom = true;
+    controls.zoomToCursor = true; controls.zoomSpeed = 1.2; controls.rotateSpeed = 0.7;
     controls.autoRotate = !reduced; controls.autoRotateSpeed = 0.25;
-    controls.minPolarAngle = 0.1; controls.maxPolarAngle = 1.5;
-    // On phones the page must scroll freely until the person taps Explore.
-    controls.enabled = !touch;
-    renderer.domElement.style.touchAction = touch ? "pan-y" : "none";
+    controls.minPolarAngle = 0.05; controls.maxPolarAngle = 1.55;
+    // One finger: turn the sky sideways while vertical swipes still scroll the page. Two fingers: pinch to zoom.
+    controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE };
+    renderer.domElement.style.touchAction = "pan-y";
 
     let focus: string | null = null;
-    let exploringNow = false;
-    let flying = 0;
+    let flyT = 0; // seconds left of an automatic camera move
     let fitDist = 80;
 
-    scene.add(new THREE.AmbientLight(0x2a2850, 1.3));
-    scene.add(new THREE.PointLight(0xfff1d6, 900, 0, 1.6));
+    scene.add(new THREE.AmbientLight(0x6a66a8, 1.6));
+    scene.add(new THREE.HemisphereLight(0x9fb4ff, 0x20183a, 0.6));
+    scene.add(new THREE.PointLight(0xfff1d6, 1100, 0, 1.6));
 
-    const sun = new THREE.Mesh(new THREE.SphereGeometry(SUN_R, 48, 48), new THREE.MeshBasicMaterial({ map: planetTexture("sun", "#ffb347"), color: 0xffd27a }));
+    // A crisp, far star sphere so the sky has depth when you zoom anywhere.
+    const sr = rand(99), starN = touch ? 1600 : 2600, sp = new Float32Array(starN * 3), sc = new Float32Array(starN * 3);
+    for (let i = 0; i < starN; i++) {
+      const u = sr() * 2 - 1, th = sr() * Math.PI * 2, rr = 700 + sr() * 300, q = Math.sqrt(1 - u * u);
+      sp.set([Math.cos(th) * q * rr, u * rr, Math.sin(th) * q * rr], i * 3);
+      const warm = sr() < 0.3, k = 0.6 + sr() * 0.4;
+      sc.set(warm ? [k, k * 0.9, k * 0.75] : [k * 0.85, k * 0.9, k], i * 3);
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute("position", new THREE.BufferAttribute(sp, 3)); starGeo.setAttribute("color", new THREE.BufferAttribute(sc, 3));
+    scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false })));
+
+    const sun = new THREE.Mesh(new THREE.SphereGeometry(SUN_R, 64, 64), new THREE.MeshBasicMaterial({ map: planetTexture("sun", "#ffb347"), color: 0xffd27a }));
     sun.name = "Sun";
     scene.add(sun);
     const glowMat = (a: string, b: string) => new THREE.SpriteMaterial({ map: glowTexture(a, b), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
@@ -166,7 +189,7 @@ export default function SolarSystem3D() {
         new THREE.Vector3(Math.cos(a) * (RING_R - 2), 0, -Math.sin(a) * (RING_R - 2)), new THREE.Vector3(Math.cos(a) * (RING_R + 2), 0, -Math.sin(a) * (RING_R + 2)),
       ]), ringMat));
       const c = (ayan + i * 30 + 15) * D2R;
-      const glyph = textSprite(GLYPHS[i], "#e4dcff", 4.4, "400 64px 'Segoe UI Symbol', 'Noto Sans Symbols', sans-serif");
+      const glyph = textSprite(GLYPHS[i], "#e4dcff", 4.4, "400 256px 'Segoe UI Symbol', 'Noto Sans Symbols', sans-serif");
       glyph.position.set(Math.cos(c) * RING_R, 0.6, -Math.sin(c) * RING_R); ring.add(glyph);
       const nm = textSprite(RASHI[i], "rgba(255,207,107,.95)", 3);
       nm.position.set(Math.cos(c) * (RING_R + 6.5), 0, -Math.sin(c) * (RING_R + 6.5)); ring.add(nm);
@@ -180,20 +203,21 @@ export default function SolarSystem3D() {
       scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: new THREE.Color(b.color), transparent: true, opacity: 0.28 })));
       const r = sizeOf(b.km);
       const holder = new THREE.Group();
-      const mesh = new THREE.Mesh(new THREE.SphereGeometry(r, 40, 40), new THREE.MeshStandardMaterial({ map: planetTexture(b.tex, b.color), roughness: 0.85, metalness: 0 }));
+      const map = planetTexture(b.tex, b.color); map.anisotropy = ANISO;
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(r, 64, 64), new THREE.MeshStandardMaterial({ map, roughness: 0.8, metalness: 0, emissive: new THREE.Color(b.color), emissiveIntensity: 0.06 }));
       holder.rotation.z = b.tilt * D2R;
       holder.add(mesh);
       // A larger invisible sphere makes small planets easy to tap.
       const hit = new THREE.Mesh(new THREE.SphereGeometry(Math.max(r * 1.8, 1.1), 12, 12), new THREE.MeshBasicMaterial({ visible: false }));
       hit.name = b.name; holder.add(hit); pickable.push(hit);
       if (b.rings) {
-        const rg = new THREE.RingGeometry(r * 1.35, r * 2.3, 96);
+        const rg = new THREE.RingGeometry(r * 1.35, r * 2.3, 128);
         const pos = rg.attributes.position as THREE.BufferAttribute, uv = rg.attributes.uv as THREE.BufferAttribute;
         for (let i = 0; i < pos.count; i++) { const v = new THREE.Vector3().fromBufferAttribute(pos, i); uv.setXY(i, (v.length() - r * 1.35) / (r * 0.95), 0.5); }
-        const rc = document.createElement("canvas"); rc.width = 256; rc.height = 4;
+        const rc = document.createElement("canvas"); rc.width = 512; rc.height = 4;
         const g = rc.getContext("2d")!; const rr = rand(7);
-        for (let x = 0; x < 256; x++) { const a = x > 150 && x < 165 ? 0.05 : 0.25 + rr() * 0.6; g.fillStyle = `rgba(232,211,160,${a})`; g.fillRect(x, 0, 1, 4); }
-        const ringMesh = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(rc), side: THREE.DoubleSide, transparent: true, depthWrite: false }));
+        for (let x = 0; x < 512; x++) { const a = x > 300 && x < 330 ? 0.05 : 0.25 + rr() * 0.6; g.fillStyle = `rgba(232,211,160,${a})`; g.fillRect(x, 0, 1, 4); }
+        const ringMesh = new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(rc), side: THREE.DoubleSide, transparent: true, depthWrite: false, roughness: 1 }));
         ringMesh.rotation.x = -Math.PI / 2;
         holder.add(ringMesh);
       }
@@ -204,17 +228,20 @@ export default function SolarSystem3D() {
       label.position.y = r + 1.3;
       const g = new THREE.Group(); g.add(holder); g.add(label);
       scene.add(g);
-      return { b, group: g, mesh, r };
+      return { b, group: g, mesh, r, label };
     });
     const earth = items.find((i) => i.b.name === "Earth")!;
-    const moon = new THREE.Mesh(new THREE.SphereGeometry(0.2, 24, 24), new THREE.MeshStandardMaterial({ map: planetTexture("moon", "#cfcac4"), roughness: 1 }));
+    const MOON_R = 0.27, MOON_D = 1.7;
+    const moonMap = planetTexture("moon", "#cfcac4"); moonMap.anisotropy = ANISO;
+    const moon = new THREE.Mesh(new THREE.SphereGeometry(MOON_R, 48, 48), new THREE.MeshStandardMaterial({ map: moonMap, roughness: 1, emissive: 0x777777, emissiveIntensity: 0.05 }));
     scene.add(moon);
-    const moonHit = new THREE.Mesh(new THREE.SphereGeometry(0.6, 8, 8), new THREE.MeshBasicMaterial({ visible: false })); moonHit.name = "Moon"; moon.add(moonHit); pickable.push(moonHit);
-    const moonOrbit = new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 65 }, (_, i) => { const a = (i / 64) * Math.PI * 2; return new THREE.Vector3(Math.cos(a) * 1.3, 0, Math.sin(a) * 1.3); })),
+    const moonHit = new THREE.Mesh(new THREE.SphereGeometry(0.7, 8, 8), new THREE.MeshBasicMaterial({ visible: false })); moonHit.name = "Moon"; moon.add(moonHit); pickable.push(moonHit);
+    const moonLabel = textSprite("Moon", "#d8d4ff", 0.9); moonLabel.position.y = MOON_R + 0.6; moon.add(moonLabel);
+    const moonOrbit = new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 97 }, (_, i) => { const a = (i / 96) * Math.PI * 2; return new THREE.Vector3(Math.cos(a) * MOON_D, 0, Math.sin(a) * MOON_D); })),
       new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.18 }));
     scene.add(moonOrbit);
 
-    const beltN = touch ? 800 : 1400, bp = new Float32Array(beltN * 3), br = rand(42);
+    const beltN = touch ? 900 : 1500, bp = new Float32Array(beltN * 3), br = rand(42);
     for (let i = 0; i < beltN; i++) {
       const au = 2.2 + br() * 1.1, a = br() * Math.PI * 2;
       const v = toScene([Math.cos(a) * au, Math.sin(a) * au, (br() - 0.5) * 0.15]);
@@ -224,46 +251,54 @@ export default function SolarSystem3D() {
     const belt = new THREE.Points(beltGeo, new THREE.PointsMaterial({ color: 0xb8a98f, size: 0.09, transparent: true, opacity: 0.6, depthWrite: false }));
     scene.add(belt);
 
-    // Frame the whole zodiac ring whatever the aspect ratio, so nothing is cut off.
+    // Frame the zodiac ring as large as possible without cutting it: project sample points and search the distance.
+    const ringPts = Array.from({ length: 72 }, (_, i) => { const a = (i / 72) * Math.PI * 2; return new THREE.Vector3(Math.cos(a) * (RING_R + 8.5), 0, -Math.sin(a) * (RING_R + 8.5)); });
+    const tmp = new THREE.Vector3();
+    const fits = (d: number) => {
+      camera.position.copy(home).multiplyScalar(d); camera.lookAt(0, 0, 0); camera.updateMatrixWorld(); camera.updateProjectionMatrix();
+      return ringPts.every((p) => { tmp.copy(p).project(camera); return Math.abs(tmp.x) <= 0.93 && Math.abs(tmp.y) <= 0.9 && tmp.z < 1; });
+    };
     const fit = () => {
       const w = el.clientWidth, h = el.clientHeight;
       if (!w || !h) return;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
-      const v = (camera.fov / 2) * D2R, hz = Math.atan(Math.tan(v) * camera.aspect);
-      fitDist = (FIT_R / Math.sin(Math.min(v, hz))) * 0.98;
-      controls.maxDistance = fitDist * 1.4;
-      if (!focus) camera.position.copy(home).multiplyScalar(fitDist);
+      const keep = camera.position.clone();
+      let lo = 20, hi = 400;
+      for (let i = 0; i < 22; i++) { const mid = (lo + hi) / 2; if (fits(mid)) hi = mid; else lo = mid; }
+      fitDist = hi;
+      controls.maxDistance = fitDist * 1.6;
+      if (focus || moved_) camera.position.copy(keep); else camera.position.copy(home).multiplyScalar(fitDist);
       camera.updateProjectionMatrix();
     };
-    let lastW = 0;
-    const ro = new ResizeObserver(() => { if (Math.abs(el.clientWidth - lastW) > 2) { lastW = el.clientWidth; fit(); } });
+    let moved_ = false;
+    let lastW = 0, lastH = 0;
+    const ro = new ResizeObserver(() => {
+      if (Math.abs(el.clientWidth - lastW) > 2 || Math.abs(el.clientHeight - lastH) > 40) { lastW = el.clientWidth; lastH = el.clientHeight; fit(); }
+    });
 
-    const target = new THREE.Vector3();
-    const radiusOf = (name: string) => (name === "Sun" ? SUN_R : name === "Moon" ? 0.2 : items.find((i) => i.b.name === name)!.r);
-    const posOf = (name: string) => (name === "Sun" ? new THREE.Vector3() : name === "Moon" ? moon.position.clone() : items.find((i) => i.b.name === name)!.group.position.clone());
+    const target = new THREE.Vector3(), want = new THREE.Vector3(), prev = new THREE.Vector3(), camWant = new THREE.Vector3(), dir = new THREE.Vector3();
+    const radiusOf = (name: string) => (name === "Sun" ? SUN_R : name === "Moon" ? MOON_R : items.find((i) => i.b.name === name)!.r);
+    const posOf = (name: string, out: THREE.Vector3) => (name === "Sun" ? out.set(0, 0, 0) : name === "Moon" ? out.copy(moon.position) : out.copy(items.find((i) => i.b.name === name)!.group.position));
     api.current.select = (name) => {
       focus = name;
       controls.autoRotate = !name && !reduced;
-      controls.minDistance = name ? radiusOf(name) * 2.2 : 0;
-      flying = 1;
+      controls.minDistance = name ? radiusOf(name) * 2.2 : 1;
+      flyT = 1.8;
     };
-    api.current.explore = (on) => {
-      exploringNow = on;
-      controls.enableZoom = on;
-      if (touch) { controls.enabled = on; renderer.domElement.style.touchAction = on ? "none" : "pan-y"; }
-    };
+    api.current.home = () => { focus = null; moved_ = false; controls.autoRotate = !reduced; controls.minDistance = 1; flyT = 1.8; };
+    controls.addEventListener("start", () => { flyT = 0; if (!moved_) { moved_ = true; setMoved(true); } setHint(false); });
+
     const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
     let down = { x: 0, y: 0, t: 0 };
     const onDown = (e: PointerEvent) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; };
     const onUp = (e: PointerEvent) => {
-      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6 || performance.now() - down.t > 400) return;
-      if (touch && !exploringNow) return;
+      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8 || performance.now() - down.t > 450) return;
       const r = renderer.domElement.getBoundingClientRect();
       ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
       const hit = ray.intersectObjects(pickable, false)[0];
-      if (hit) { setSelected(hit.object.name); setExploring(true); }
+      if (hit) { setSelected(hit.object.name); setHint(false); }
     };
     renderer.domElement.addEventListener("pointerdown", onDown);
     renderer.domElement.addEventListener("pointerup", onUp);
@@ -278,7 +313,7 @@ export default function SolarSystem3D() {
       // The scene uses the J2000 frame, so remove precession from the Moon's longitude of date.
       const lam = (geoLon("Moon", ms) - 1.397 * ((julian(ms) - 2451545) / 36525)) * D2R;
       const ep = earth.group.position;
-      moon.position.set(ep.x + Math.cos(lam) * 1.3, ep.y, ep.z - Math.sin(lam) * 1.3);
+      moon.position.set(ep.x + Math.cos(lam) * MOON_D, ep.y, ep.z - Math.sin(lam) * MOON_D);
       moonOrbit.position.copy(ep);
     };
     const frame = (t: number) => {
@@ -290,19 +325,26 @@ export default function SolarSystem3D() {
       place(st.simMs, dtSim);
       sun.rotation.y += dt * 0.05;
       belt.rotation.y += dt * 0.004;
-      // Follow the focused body, easing the camera in.
-      const want = focus ? posOf(focus) : new THREE.Vector3();
-      const prev = target.clone();
-      target.lerp(want, flying ? 0.1 : 1);
-      camera.position.add(target.clone().sub(prev));
+
+      // Keep the focused body centred as it moves (camera travels with it).
+      if (focus) posOf(focus, want); else want.set(0, 0, 0);
+      prev.copy(target);
+      if (flyT > 0) target.lerp(want, 0.12); else target.copy(want);
+      camera.position.add(dir.copy(target).sub(prev));
       controls.target.copy(target);
-      if (flying) {
-        const dist = focus ? radiusOf(focus) * (focus === "Sun" ? 4.5 : 7) + 1.5 : fitDist;
-        const off = camera.position.clone().sub(target);
-        const len = off.length();
-        off.setLength(len + (dist - len) * 0.08);
-        camera.position.copy(target).add(off);
-        if (Math.abs(len - dist) < 0.05 && target.distanceTo(want) < 0.05) flying = 0;
+      if (flyT > 0) {
+        flyT -= dt;
+        if (focus && focus !== "Sun") {
+          // Approach from the sunlit side, a little above and to the side, so you see the lit face.
+          dir.copy(want).multiplyScalar(-1).normalize();
+          dir.applyAxisAngle(THREE.Object3D.DEFAULT_UP, 0.55).add(new THREE.Vector3(0, 0.45, 0)).normalize();
+          camWant.copy(target).addScaledVector(dir, radiusOf(focus) * 6 + 0.8);
+        } else if (focus === "Sun") {
+          camWant.copy(home).multiplyScalar(SUN_R * 6);
+        } else {
+          camWant.copy(home).multiplyScalar(fitDist);
+        }
+        camera.position.lerp(camWant, 0.07);
       }
       controls.update();
       // Fade the big glow sprites as the camera closes in, so they never fill the frame edge to edge.
@@ -311,12 +353,11 @@ export default function SolarSystem3D() {
       (glow.material as THREE.SpriteMaterial).opacity = fade;
       (corona.material as THREE.SpriteMaterial).opacity = fade * fade;
       // Mission control: warn as the camera nears the Sun, and refuse to go further.
-      const sunDist = camera.position.length();
-      if (sunDist < SUN_R * 2.6) camera.position.setLength(SUN_R * 2.6);
-      const h: Heat = sunDist < SUN_R * 2.9 ? "stop" : sunDist < SUN_R * 5 ? "warm" : "";
+      if (cd < SUN_R * 2.6) camera.position.setLength(SUN_R * 2.6);
+      const h: Heat = cd < SUN_R * 2.9 ? "stop" : cd < SUN_R * 4.5 ? "warm" : "";
       if (h !== lastHeat) { lastHeat = h; setHeat(h); }
       renderer.render(scene, camera);
-      if (++uiTick % 15 === 0) setStamp(new Date(st.simMs));
+      if (++uiTick % 30 === 0) setStamp(new Date(st.simMs));
       if (visible) raf = requestAnimationFrame(frame);
     };
     fit();
@@ -331,8 +372,9 @@ export default function SolarSystem3D() {
     io.observe(el);
     const vis = () => { const was = visible; visible = !document.hidden; if (visible && !was) { last = performance.now(); raf = requestAnimationFrame(frame); } };
     document.addEventListener("visibilitychange", vis);
+    const hintTimer = window.setTimeout(() => setHint(false), 9000);
     return () => {
-      cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); document.removeEventListener("visibilitychange", vis);
+      cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); document.removeEventListener("visibilitychange", vis); clearTimeout(hintTimer);
       controls.dispose(); renderer.dispose();
       scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose?.(); (m.material as THREE.Material | undefined)?.dispose?.(); });
       renderer.domElement.remove();
@@ -340,18 +382,19 @@ export default function SolarSystem3D() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { api.current.select(selected); }, [selected]);
-  useEffect(() => { api.current.explore(exploring); }, [exploring]);
+  const wide = !!selected || moved;
+  useEffect(() => { onWide?.(wide); }, [wide]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (failed) return <ZodiacWheel size={320} />;
   const live = speed === 0;
   return (
-    <div className={`solar ${exploring ? "exploring" : ""}`}>
-      <div className="solar-canvas" ref={host} onPointerDown={() => !touch && !exploring && setExploring(true)} />
-      {heat && (
+    <div className="solar">
+      <div className="solar-canvas" ref={host} />
+      {heat ? (
         <div className={`heat ${heat}`} role="status">
           {heat === "warm" ? "☀️ Getting toasty! The Sun's surface is 5,500 °C." : "🔥 Heat shield at 99%! Mission control won't let you any closer."}
         </div>
-      )}
+      ) : hint && !selected && <p className="solar-hint">{touch ? "Tap a planet · pinch to zoom" : "Click a planet · scroll to zoom · drag to turn"}</p>}
       {selected && <PlanetCard name={selected} ms={stamp.getTime()} onClose={() => setSelected(null)} />}
       <div className="solar-ui">
         <span className={live ? "live-dot" : "sim-dot"}>{live ? "Live" : stamp.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</span>
@@ -360,10 +403,8 @@ export default function SolarSystem3D() {
             <button key={s.label} className={i === speed ? "on" : ""} onClick={() => { if (i === 0) api.current.reset = true; setSpeed(i); }}>{s.label}</button>
           ))}
         </div>
-        {touch && !exploring && <button className="explore-btn" onClick={() => setExploring(true)}>Explore</button>}
-        {exploring && <button className="explore-btn" onClick={() => { setExploring(false); setSelected(null); }}>{selected ? "Full view" : "Done"}</button>}
+        {wide && <button className="explore-btn" onClick={() => { setSelected(null); setMoved(false); api.current.home(); }}>↺ Reset view</button>}
       </div>
-      {exploring && !selected && <p className="solar-hint">{touch ? "Tap a planet to fly to it · pinch to zoom" : "Click a planet to fly to it · scroll to zoom"}</p>}
     </div>
   );
 }
