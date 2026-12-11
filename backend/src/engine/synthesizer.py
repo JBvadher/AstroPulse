@@ -26,6 +26,7 @@ from .constants import (
     SIGNS, SUN, VENUS,
 )
 from .jyotish_core import compact_natal, sign_dignity
+from . import email_templates as T
 from .transit_scanner import Event, ordinal
 
 log = logging.getLogger(__name__)
@@ -406,37 +407,22 @@ def report_to_markdown(event: Event, r: dict) -> str:
     return "\n".join(lines)
 
 
-EMAIL_CSS = """
-body{margin:0;background:#f5f3ee;font-family:Georgia,'Times New Roman',serif;color:#1d1b16}
-.wrap{max-width:680px;margin:0 auto;background:#fff;padding:28px 32px}
-h1{font-size:24px;margin:0 0 4px;color:#3b2a6b} h2{font-size:20px;color:#3b2a6b;border-top:1px solid #e6e1d6;padding-top:18px}
-h3{font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:#7a5c12;margin-bottom:6px}
-h4{font-size:14px} li{margin:4px 0;line-height:1.5} p{line-height:1.55}
-.muted{color:#6b6559;font-size:13px} table{border-collapse:collapse;width:100%;font-size:13px}
-td,th{border:1px solid #e6e1d6;padding:4px 6px;text-align:left} .sev{display:inline-block;background:#3b2a6b;color:#fff;border-radius:10px;padding:1px 8px;font-size:12px}
-"""
-
-
 def wrap_email(title: str, body_html: str, footer_html: str) -> str:
-    return (f"<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
-            f"<style>{EMAIL_CSS}</style></head><body><div class='wrap'><h1>{html.escape(title)}</h1>{body_html}"
-            f"<hr><div class='muted'>{footer_html}</div></div></body></html>")
+    """Generic designed wrapper (kept for simple notices)."""
+    return T.layout(preheader=title, eyebrow=APP_NAME, title=title, subtitle="", body=body_html, footer=footer_html)
 
 
 def html_to_text(s: str) -> str:
     s = re.sub(r"(?s)<head>.*?</head>", "", s)
-    s = re.sub(r"<(br|/p|/li|/h\d|/tr|/ul)>", "\n", s)
+    s = re.sub(r"(?s)<div style=\"display:none.*?</div>", "", s)
+    s = re.sub(r"<(br|/p|/li|/h\d|/tr|/ul|/table|/div)[^>]*>", "\n", s)
     s = re.sub(r"</t[dh]>", "  ", s)
     s = re.sub(r"<li>", "  • ", s)
     s = re.sub(r"<[^>]+>", "", s)
     s = html.unescape(s)
     s = re.sub(r"\n\s*\n(\s*•)", r"\n\1", s)
+    s = "\n".join(re.sub(r"[ \t\u00a0]+", " ", ln).strip() for ln in s.splitlines())
     return re.sub(r"\n{3,}", "\n\n", s).strip()
-
-
-FOOTER = ("Astrology describes tendencies, not certainties. Nothing here is medical, legal or financial advice. "
-          "Calculations: Swiss Ephemeris, sidereal zodiac ({ayanamsa}).<br>"
-          "<a href='{unsub}'>Unsubscribe from transit alerts</a>")
 
 
 def render_digest(natal: dict, events: list[Event], unsubscribe_url: str) -> tuple[str, str, str, str]:
@@ -445,18 +431,30 @@ def render_digest(natal: dict, events: list[Event], unsubscribe_url: str) -> tup
     drafts = [deterministic_report(e, natal) for e in events]
     md = llm_markdown(natal, events, drafts)
     writer = "llm" if md else "deterministic"
-    if not md:
-        md = "\n\n".join(report_to_markdown(e, r) for e, r in zip(events, drafts))
-    who = natal.get("name") or "you"
-    intro = (f"<p>Hello {html.escape(who)}, {len(events)} significant transit "
-             f"{'event is' if len(events) == 1 else 'events are'} now active or approaching in your chart "
-             f"({natal['lagna']['sign']} Lagna, Moon in {natal['moon_sign']}).</p>"
-             "<ul>" + "".join(f"<li><span class='sev'>{e.severity}</span> {html.escape(e.title)}</li>" for e in events) + "</ul>")
-    body = intro + markdown_to_html(md)
+    tz = natal["birth"]["timezone"]
+    who = natal.get("name") or "there"
+    n = len(events)
+    overview = "".join(
+        f"<tr><td width='40' valign='middle' style='padding:6px 0'>{T.sev_badge(e.severity)}</td>"
+        f"<td style='padding:6px 0 6px 10px;font:14px {T.FONT};color:{T.INK}'><b>{html.escape(e.title)}</b><br>"
+        f"<span style='color:{T.MUTED};font-size:12px'>{_fmt_local(e.exact_utc, tz)}</span></td></tr>" for e in events)
+    body = (T.p(f"Hello {html.escape(who)}, {n} significant transit {'event is' if n == 1 else 'events are'} now active or approaching "
+                f"in your chart. Here is what is happening, why it matters for <b>your</b> houses, and what to do about it.") +
+            T.card(T.h3("At a glance") + f"<table role='presentation' cellpadding='0' cellspacing='0' border='0' width='100%'>{overview}</table>",
+                   T.CYAN))
+    if md:
+        body += T.card(T.styled_markdown(md))
+    else:
+        body += "".join(T.event_card(e, r) for e, r in zip(events, drafts))
+    body += T.button("See your live chart", T.SITE_URL)
     top = events[0]
-    subject = f"{APP_NAME}: {top.title}" + (f" (+{len(events) - 1} more)" if len(events) > 1 else "")
-    page = wrap_email(f"{APP_NAME} transit alert", body,
-                      FOOTER.format(ayanamsa=natal.get("ayanamsa", "lahiri"), unsub=html.escape(unsubscribe_url)))
+    subject = f"{APP_NAME}: {top.title}" + (f" (+{n - 1} more)" if n > 1 else "")
+    page = T.layout(
+        preheader=f"{top.title}. Peak {_fmt_local(top.exact_utc, tz)}.",
+        eyebrow=f"Transit alert · {natal['lagna']['sign']} Lagna · Moon in {natal['moon_sign']}",
+        title=top.title if n == 1 else f"{n} transits are activating your chart",
+        subtitle=f"Peak {_fmt_local(top.exact_utc, tz)} ({tz})",
+        body=body, footer=T.footer_html(natal.get("ayanamsa", "lahiri"), unsubscribe_url))
     return subject[:180], page, html_to_text(page), writer
 
 
@@ -464,44 +462,65 @@ def render_welcome(natal: dict, transits: dict, upcoming: list[Event], confirm_u
     tz = natal["birth"]["timezone"]
     p = natal["planets"]
     av = natal["ashtakavarga"]
-    rows = "".join(
-        f"<tr><td>{k}</td><td>{v['formatted']}{' (R)' if v['retrograde'] and k not in ('Rahu', 'Ketu') else ''}</td>"
-        f"<td>{v['nakshatra']['name']} {v['nakshatra']['pada']}</td><td>{v['house']}</td><td>{v['dignity']}</td>"
-        f"<td>{v['d9_sign']}{' ★' if v['vargottama'] else ''}</td><td>{v['d10_sign']}</td></tr>"
-        for k, v in p.items()
-    )
-    fn_rows = "".join(f"<tr><td>{k}</td><td>{v['nature']}</td><td>{v['houses_owned']}</td><td>{', '.join(v['tags'])}</td></tr>"
-                      for k, v in natal["functional_nature"].items())
-    sav_row = "".join(f"<td>{SIGNS[i][:3]}<br><b>{av['sav'][i]}</b></td>" for i in range(12))
+    esc = html.escape
+
+    def retro(k, v):
+        return " ℞" if v.get("retrograde") and k not in ("Rahu", "Ketu") else ""
+    planet_rows = [[f"<b>{k}</b>{retro(k, v)}", v["formatted"], f"{v['nakshatra']['name']} {v['nakshatra']['pada']}", str(v["house"]),
+                    v["dignity"], v["d9_sign"] + (" ★" if v["vargottama"] else ""), v["d10_sign"]] for k, v in p.items()]
+    fn_rows = [[f"<b>{k}</b>", v["nature"], ", ".join(map(str, v["houses_owned"])) or "–", esc(", ".join(v["tags"])) or "–"]
+               for k, v in natal["functional_nature"].items()]
+    lagna_i = natal["lagna"]["sign_index"]
+    sav_cells = "".join(
+        f"<td align='center' style='padding:2px'><div style='background:{_sav_bg(av['sav'][(lagna_i + i) % 12])};border-radius:8px;"
+        f"padding:6px 0;font:600 10px {T.FONT};color:#fff'>H{i + 1}<br><span style='font:700 15px {T.DISPLAY}'>"
+        f"{av['sav'][(lagna_i + i) % 12]}</span></div></td>" for i in range(12))
     ad = transits["active_dasha"]
-    dasha = " / ".join(f"{v['lord']} ({k.title()}, until {_fmt_local(v['end'], tz)[:16]})" for k, v in ad.items())
-    tr_rows = "".join(
-        f"<tr><td>{k}</td><td>{v['position']}{' (R)' if v['retrograde'] and k not in ('Rahu', 'Ketu') else ''}</td>"
-        f"<td>{v['house_from_lagna']}</td><td>{v['house_from_moon']}</td><td>{v['sav']}</td><td>{v.get('bav', '–')}</td></tr>"
-        for k, v in transits["planets"].items()
-    )
+    dasha = [f"<b>{v['lord']}</b> {k.title()} <span style='color:{T.MUTED}'>until {_fmt_local(v['end'], tz)[:16]}</span>" for k, v in ad.items()]
+    tr_rows = [[f"<b>{k}</b>{retro(k, v)}", v["position"], str(v["house_from_lagna"]), str(v["house_from_moon"]), str(v["sav"]),
+                str(v.get("bav", "–"))] for k, v in transits["planets"].items()]
     ss = transits.get("sade_sati")
-    up = "".join(f"<li><span class='sev'>{e.severity}</span> {_fmt_local(e.exact_utc, tz)[:16]} – {html.escape(e.title)}</li>"
-                 for e in sorted(upcoming, key=lambda e: e.exact_utc)[:15])
-    confirm = (f"<p><a href='{html.escape(confirm_url)}'><b>Confirm your email to start receiving transit alerts →</b></a></p>"
-               if confirm_url else "")
-    body = f"""
-{confirm}
-<p class='muted'>Born {natal['birth']['local_iso']} ({tz}) at {natal['birth']['latitude']:.4f}, {natal['birth']['longitude']:.4f}.
-Ayanamsa {natal['ayanamsa']} = {natal['ayanamsa_value']:.4f}°.</p>
-<h2>Natal Blueprint</h2>
-<p><b>Lagna:</b> {natal['lagna']['formatted']} ({natal['lagna']['nakshatra']['name']} pada {natal['lagna']['nakshatra']['pada']}),
-lord {natal['lagna']['lord']}. <b>Moon:</b> {p['Moon']['formatted']} ({p['Moon']['nakshatra']['name']}).</p>
-<table><tr><th>Graha</th><th>Position</th><th>Nakshatra</th><th>House</th><th>Dignity</th><th>D9</th><th>D10</th></tr>{rows}</table>
-<h3>Functional nature for {natal['lagna']['sign']} Lagna</h3>
-<table><tr><th>Graha</th><th>Nature</th><th>Rules</th><th>Tags</th></tr>{fn_rows}</table>
-<h3>Sarvashtakavarga (total {av['sav_total']})</h3><table><tr>{sav_row}</tr></table>
-<h3>Running Vimshottari Dasha</h3><p>{dasha}</p>
-<h2>Active Current Transits</h2>
-<table><tr><th>Graha</th><th>Now at</th><th>From Lagna</th><th>From Moon</th><th>SAV</th><th>BAV</th></tr>{tr_rows}</table>
-<p><b>Saturn from Moon:</b> {ss['phase'] if ss else 'No Sade Sati / Ashtama / Kantaka Shani currently.'}</p>
-<h2>Coming up (next weeks)</h2><ul>{up or '<li>No major events in the scan window.</li>'}</ul>
-"""
-    title = f"{APP_NAME}: your Natal Blueprint" + (f", {natal['name']}" if natal.get("name") else "")
-    page = wrap_email(title, body, FOOTER.format(ayanamsa=natal.get("ayanamsa", "lahiri"), unsub=html.escape(unsubscribe_url)))
+    ups = sorted(upcoming, key=lambda e: e.exact_utc)[:12]
+    up_rows = "".join(
+        f"<tr><td width='40' style='padding:5px 0'>{T.sev_badge(e.severity)}</td><td style='padding:5px 0 5px 10px;font:14px {T.FONT};"
+        f"color:{T.INK}'>{esc(e.title)}<br><span style='color:{T.MUTED};font-size:12px'>{_fmt_local(e.exact_utc, tz)[:16]}</span></td></tr>"
+        for e in ups) or f"<tr><td style='color:{T.MUTED};font:14px {T.FONT}'>No major events in the scan window.</td></tr>"
+
+    confirm = ""
+    if confirm_url:
+        confirm = T.card(T.p("<b>One last step:</b> confirm this is your email so we can start sending transit alerts.") +
+                         T.button("Confirm my email", confirm_url), T.GOLD)
+    body = confirm + T.card(
+        T.h3("Your core placements") +
+        T.facts([("Lagna", f"{natal['lagna']['sign']} {natal['lagna']['formatted'].split(' ')[0]}"),
+                 ("Lagna nakshatra", f"{natal['lagna']['nakshatra']['name']} {natal['lagna']['nakshatra']['pada']}"),
+                 ("Lagna lord", natal["lagna"]["lord"]),
+                 ("Moon", p["Moon"]["sign"]), ("Janma nakshatra", f"{p['Moon']['nakshatra']['name']} {p['Moon']['nakshatra']['pada']}"),
+                 ("Sun", p["Sun"]["sign"])]) +
+        T.p(f"Born {esc(natal['birth']['local_iso'])} ({esc(tz)}) at {natal['birth']['latitude']:.4f}, {natal['birth']['longitude']:.4f}. "
+            f"Ayanamsa {esc(natal['ayanamsa'])} = {natal['ayanamsa_value']:.4f}°.", muted=True, size=12))
+    body += T.h2("Natal Blueprint") + T.table(["Graha", "Position", "Nakshatra", "H", "Dignity", "D9", "D10"], planet_rows)
+    body += T.h3(f"Functional nature for {natal['lagna']['sign']} Lagna") + T.table(["Graha", "Nature", "Rules", "Tags"], fn_rows)
+    body += (T.h3(f"Sarvashtakavarga by house (total {av['sav_total']})") +
+             f"<table role='presentation' cellpadding='0' cellspacing='0' border='0' width='100%'><tr>{sav_cells}</tr></table>" +
+             T.p("28+ bindus: transits through that house tend to deliver. Under 25: they strain.", muted=True, size=12))
+    body += T.h3("Running Vimshottari Dasha") + T.bullets(dasha, T.GOLD)
+    body += T.h2("Active current transits") + T.table(["Graha", "Now at", "From Lagna", "From Moon", "SAV", "BAV"], tr_rows)
+    body += T.p(f"<b>Saturn from Moon:</b> {esc(ss['phase']) if ss else 'No Sade Sati, Ashtama or Kantaka Shani right now.'}")
+    body += T.h2("Coming up") + T.card(f"<table role='presentation' cellpadding='0' cellspacing='0' border='0' width='100%'>{up_rows}</table>", T.CYAN)
+    body += T.p("You'll get an email before each event that crosses your alert threshold, with a full breakdown for your chart.")
+    body += T.button("Open my chart", T.SITE_URL)
+    name = natal.get("name")
+    title = f"{APP_NAME}: your Natal Blueprint" + (f", {name}" if name else "")
+    page = T.layout(
+        preheader=("Confirm your email to start alerts. " if confirm_url else "") +
+                  f"{natal['lagna']['sign']} Lagna, Moon in {p['Moon']['nakshatra']['name']}.",
+        eyebrow="Welcome to Astro Pulse", title=f"Your Natal Blueprint{', ' + name if name else ''}",
+        subtitle=f"{natal['lagna']['sign']} Lagna · Moon in {p['Moon']['sign']} ({p['Moon']['nakshatra']['name']}) · "
+                 f"{ad.get('mahadasha', {}).get('lord', '')} Mahadasha",
+        body=body, footer=T.footer_html(natal.get("ayanamsa", "lahiri"), unsubscribe_url))
     return title, page, html_to_text(page)
+
+
+def _sav_bg(v: int) -> str:
+    return "#14532d" if v >= 30 else "#166534" if v >= 28 else "#3f3a12" if v >= 25 else "#5b1a1a"
