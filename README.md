@@ -94,13 +94,29 @@ Steps marked **🔑 needs your AWS credentials** must be run by you (or by the G
 
 ### 1. Verify a sender in Amazon SES (ap-south-1) 🔑
 
-```bash
-# Simplest: verify one address (you'll get a confirmation email)
-aws sesv2 create-email-identity --region ap-south-1 --email-identity alerts@yourdomain.com
+AWS has no shared "free" sender address: SES only sends **from an address or domain you have verified**. There are two options.
 
-# Better deliverability: verify the whole domain (adds DKIM). Add the 3 CNAME records it prints to your DNS.
+**Option A: start with your personal Gmail (no domain needed).** This is free and takes two minutes. Use it for testing.
+
+```bash
+aws sesv2 create-email-identity --region ap-south-1 --email-identity you@gmail.com
+# Click the link AWS emails you, then use that address as SenderEmail in step 2.
+```
+
+> ⚠️ **Deliverability caveat:** gmail.com publishes a strict DMARC policy. Mail that SES sends "from" a Gmail address fails DMARC alignment, so many inboxes put it in spam or reject it. Gmail recipients are affected too. AWS recommends against this setup for production. It is fine for testing with your own inbox, but switch to Option B before you invite real users.
+
+**Option B: a domain you own (recommended for production).** Any cheap domain works, for example `astropulse.in`.
+
+```bash
 aws sesv2 create-email-identity --region ap-south-1 --email-identity yourdomain.com
 ```
+
+1. Add the 3 DKIM CNAME records it prints to your DNS.
+2. Add an SPF record. Optionally, set a custom MAIL FROM subdomain.
+3. Add a DMARC record such as `_dmarc.yourdomain.com TXT "v=DMARC1; p=none; rua=mailto:you@yourdomain.com"`.
+4. Send from `alerts@yourdomain.com`. You can still receive replies in Gmail by forwarding that address.
+
+Keep your sender address out of committed files: this repository is public. Enter it at the `sam deploy --guided` prompt. SAM saves it in `backend/samconfig.toml`, which is git-ignored. Or set it as the `SENDER_EMAIL` Actions variable.
 
 New SES accounts are in the **sandbox**: they can only send to verified addresses. To test, verify your own inbox too. To email the public, **request production access** in the console (SES → Account dashboard → *Request production access*). Mention transactional transit alerts, double opt-in, and one-click unsubscribe. Approval usually takes about a day.
 
