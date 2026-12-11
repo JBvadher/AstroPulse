@@ -41,6 +41,20 @@ Parameters:
     Type: String
     Default: ""
     Description: Comma-separated emails that can open the admin panel (kept out of the public repo)
+  RazorpayKeyId:
+    Type: String
+    Default: ""
+    Description: Razorpay Key ID (rzp_live_... or rzp_test_...). Payments stay off while empty.
+  RazorpayKeySecret:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: Razorpay Key Secret (typed at deploy time, never committed)
+  RazorpayWebhookSecret:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: Secret you set on the Razorpay webhook for /api/pay/webhook
 
 Conditions:
   HasAnthropicSecret: !Not [!Equals [!Ref AnthropicSecretArn, ""]]
@@ -245,6 +259,7 @@ Resources:
       Handler: handlers.auth.handler
       MemorySize: 256
       Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref UsersTable }
         - DynamoDBCrudPolicy: { TableName: !Ref AlertsTable }
         - DynamoDBCrudPolicy: { TableName: !Ref LogsTable }
         - Statement:
@@ -319,6 +334,45 @@ Resources:
         AdminRun:
           Type: HttpApi
           Properties: { ApiId: !Ref HttpApi, Path: /api/admin/run-worker, Method: POST }
+
+  PaymentsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers.payments.handler
+      MemorySize: 512
+      Environment:
+        Variables:
+          RAZORPAY_KEY_ID: !Ref RazorpayKeyId
+          RAZORPAY_KEY_SECRET: !Ref RazorpayKeySecret
+          RAZORPAY_WEBHOOK_SECRET: !Ref RazorpayWebhookSecret
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref AlertsTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref LogsTable }
+      Events:
+        Plan:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/me/plan, Method: GET }
+        Order:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/pay/order, Method: POST }
+        Verify:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/pay/verify, Method: POST }
+        Webhook:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/pay/webhook, Method: POST }
+        PushKey:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/push/key, Method: GET }
+        PushSub:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/push/subscribe, Method: POST }
+        PushUnsub:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/push/unsubscribe, Method: POST }
+        PushTest:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/push/test, Method: POST }
 
   # ---------------------------------------------------------------- worker
   TransitWorkerFunction:

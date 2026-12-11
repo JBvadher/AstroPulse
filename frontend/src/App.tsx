@@ -5,9 +5,14 @@ import { FactTicker, Modal, OrbitLoader, Rotator, Starfield, ZodiacWheel, useRev
 import { BirthForm } from "./components/BirthForm";
 import { Login } from "./components/Login";
 import { Results } from "./components/Results";
+import { Locked } from "./components/Plans";
 import {
-  API_URL, BirthInput, Blueprint, ChartSummary, chartToInput, getMe, getMyChart, lastBirth, previewChart, registerChart, rememberBirth,
+  API_URL, BirthInput, Blueprint, ChartSummary, chartToInput, getMe, getMyChart, getSession, lastBirth, previewChart, registerChart,
+  rememberBirth, updateChart,
 } from "./lib/api";
+import { atLeast, usePlan } from "./lib/plan";
+import { canInstall, captureInstall, install } from "./lib/push";
+import { PushButton } from "./components/PushButton";
 import { go, useRoute, useSession } from "./lib/hooks";
 
 const SolarSystem3D = lazy(() => import("./components/SolarSystem3D"));
@@ -21,6 +26,8 @@ export default function App() {
   const [formOpen, setFormOpen] = useState(false);
   const [cta, setCta] = useState(0);
   const [scrolled, setScrolled] = useState(false);
+  const [installable, setInstallable] = useState(canInstall);
+  useEffect(() => captureInstall(() => setInstallable(true)), []);
   useEffect(() => {
     const on = () => setScrolled(window.scrollY > 24);
     on(); addEventListener("scroll", on, { passive: true });
@@ -43,6 +50,7 @@ export default function App() {
       <nav className={`top ${scrolled ? "scrolled" : ""}`}>
         <a href="#/" className="brand"><span className="logo-dot" /><span>Astro <span className="grad-text">Pulse</span></span></a>
         <div className="actions">
+          {installable && <button className="nav-install" onClick={() => install().then(() => setInstallable(false))}>⬇ Install app</button>}
           <a href="./learn/" className="hide-sm">Guides</a>
           {session ? (
             <>
@@ -75,6 +83,7 @@ function Home({ signedIn, formOpen, setFormOpen, cta }: { signedIn: string | nul
   const [saved, setSaved] = useState<ChartSummary[]>([]);
   const resultsRef = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
 
   const refreshSaved = () => getMe().then((m) => { setSaved(m.charts); return m.charts; }).catch(() => [] as ChartSummary[]);
   useEffect(() => {
@@ -94,13 +103,27 @@ function Home({ signedIn, formOpen, setFormOpen, cta }: { signedIn: string | nul
     const r = await getMyChart(c.user_id);
     setData(r); setSource({ kind: "saved", chart: c }); setFormOpen(false);
   });
+  // After a purchase, reload the open chart so locked reports arrive.
+  const sourceRef = useRef<Source | null>(null);
+  sourceRef.current = source;
+  useEffect(() => {
+    const on = async () => {
+      const s = sourceRef.current;
+      if (!s) return;
+      try { const r = s.kind === "saved" ? await getMyChart(s.chart.user_id) : await previewChart(s.input); setData(r); } catch { /* keep current view */ }
+    };
+    window.addEventListener("astropulse-plan", on);
+    return () => window.removeEventListener("astropulse-plan", on);
+  }, []);
   const submit = (input: BirthInput) => run(async () => {
     rememberBirth(input);
     const r = await previewChart(input);
     setData(r); setSource({ kind: "preview", input }); setFormOpen(false);
   });
   // Signed in with a saved chart: the main button opens it. Otherwise it opens the form.
-  const primary = () => { if (signedIn && saved[0]) openSaved(saved[0]); else setFormOpen(true); };
+  // The form needs an account: alerts and saved charts all hang off the email you log in with.
+  const openForm = () => { if (signedIn) setFormOpen(true); else setLoginOpen(true); };
+  const primary = () => { if (signedIn && saved[0]) openSaved(saved[0]); else openForm(); };
   useEffect(() => { if (cta) primary(); }, [cta]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const hasSaved = !!(signedIn && saved.length);
@@ -116,10 +139,10 @@ function Home({ signedIn, formOpen, setFormOpen, cta }: { signedIn: string | nul
             <button className="cta" onClick={primary} disabled={busy}>
               <span className="cta-spark" aria-hidden="true">✦</span>{hasSaved ? "Open my cosmic blueprint" : "Reveal my cosmic blueprint"}
             </button>
-            {hasSaved ? <button className="link" onClick={() => setFormOpen(true)}>+ Read a new chart</button>
+            {hasSaved ? <button className="link" onClick={openForm}>+ Read a new chart</button>
               : !signedIn && <button className="link" onClick={() => go("/login")}>I have an account</button>}
           </div>
-          <p className="muted trust">Free · Takes 30 seconds · Your exact chart, not your sun sign</p>
+          <p className="muted trust">Free chart · Log in with just your email · Your exact chart, not your sun sign</p>
         </div>
         <div className="hero-art">
           <Suspense fallback={<ZodiacWheel size={320} />}><SolarSystem3D onWide={setWide} /></Suspense>
@@ -133,64 +156,83 @@ function Home({ signedIn, formOpen, setFormOpen, cta }: { signedIn: string | nul
         {busy && <OrbitLoader label="Reading your sky with Swiss Ephemeris…" />}
         {error && <div className="notice warn">{error}</div>}
       </Modal>
+      <Modal open={loginOpen} onClose={() => setLoginOpen(false)} label="Log in">
+        <Login onDone={() => { setLoginOpen(false); setFormOpen(true); }}
+          intro="Your chart, alerts and reports are saved to your email. No password: we send you a 6-digit code." />
+      </Modal>
       <div ref={resultsRef} className="anchor" />
       {data && source && (
         <Results data={data} greet actions={
-          <SaveTrack source={source} signedIn={signedIn} saved={saved} onOpen={openSaved}
-            onSaved={(msg) => { setData((d) => d && { ...d, message: msg }); refreshSaved(); }} />
+          <SaveTrack source={source} saved={saved} onOpen={openSaved}
+            onSaved={(c, msg) => { setData((d) => d && { ...d, message: msg }); if (c) setSource({ kind: "saved", chart: c }); refreshSaved(); }} />
         } />
       )}
     </>
   );
 }
 
-const STATUS_TEXT: Record<string, string> = { active: "Alerts are on", paused: "Alerts are paused", pending: "Waiting for email confirmation" };
-
-/** Save & track lives inside the chart view: you decide after you've seen your chart. */
-function SaveTrack({ source, signedIn, saved, onOpen, onSaved }: {
-  source: Source; signedIn: string | null; saved: ChartSummary[]; onOpen: (c: ChartSummary) => void; onSaved: (message: string) => void;
+/** Save to the account, then a single alerts on/off switch (a paid feature) and phone notifications. */
+function SaveTrack({ source, saved, onOpen, onSaved }: {
+  source: Source; saved: ChartSummary[]; onOpen: (c: ChartSummary) => void; onSaved: (c: ChartSummary | null, message: string) => void;
 }) {
-  const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  if (source.kind === "saved") {
-    const c = source.chart;
-    return (
-      <div className="card reveal savebar saved">
-        <div><b>✓ Saved to your account</b><span className="muted"> · {STATUS_TEXT[c.status] ?? c.status} for {signedIn}</span></div>
-        <div className="actions">
-          {saved.length > 1 && saved.filter((x) => x.user_id !== c.user_id).slice(0, 3).map((x) => (
-            <button key={x.user_id} className="chip" onClick={() => onOpen(x)}>{x.name || x.birth.place || x.birth.date}</button>
-          ))}
-          <a href="#/account" className="link-btn">Manage alerts</a>
-        </div>
-      </div>
-    );
-  }
-  async function save(e?: React.FormEvent) {
-    e?.preventDefault();
+  const plan = usePlan();
+  const paid = atLeast(plan?.level, "basic");
+  const chart = source.kind === "saved" ? source.chart : null;
+
+  async function save() {
     if (source.kind !== "preview") return;
     setBusy(true); setErr(null);
     try {
-      const r = await registerChart({ ...source.input, email: signedIn ?? email.trim() });
-      const msg = r.message ?? (signedIn ? "Saved. Alerts are on." : "Check your inbox to confirm your email and switch alerts on.");
-      setDone(msg); onSaved(msg);
+      const r = await registerChart(source.input);
+      const me = await getMe();
+      onSaved(me.charts.find((c) => c.user_id === r.user_id) ?? null, r.message ?? "Saved to your account.");
     } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
   }
-  if (done) return <div className="card reveal savebar saved"><div><b>✓ {signedIn ? "Saved and tracking" : "Almost there"}</b><span className="muted"> · {done}</span></div></div>;
+  async function toggle(on: boolean) {
+    if (!chart) return;
+    setBusy(true); setErr(null);
+    try {
+      const r = await updateChart(chart.user_id, { status: on ? "active" : "paused" });
+      onSaved(r.chart, on ? "Alerts are on. We'll email you before every transit that matters." : "Alerts are paused.");
+    } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
+  }
+
+  if (!chart) {
+    return (
+      <div className="card reveal savebar">
+        <div>
+          <b>Keep this chart</b>
+          <p className="muted">Save it to your account to reopen it anytime{paid ? " and get alerts before every transit that matters" : ""}.</p>
+        </div>
+        <div className="savebar-actions"><button disabled={busy} onClick={save}>{busy ? "Saving…" : "Save to my account"}</button></div>
+        {err && <div className="notice warn">{err}</div>}
+      </div>
+    );
+  }
+  const on = chart.status === "active";
   return (
-    <form className="card reveal savebar" onSubmit={save}>
+    <div className="card reveal savebar saved">
       <div>
-        <b>Love what you see? Save this chart and get alerts.</b>
-        <p className="muted">We'll email you before every transit that matters for this exact chart, with what to do and avoid.</p>
+        <b>✓ Saved to your account</b>
+        <p className="muted">{on ? "Alerts are on" : "Alerts are off"} · sent to {getSession()?.email}</p>
       </div>
-      <div className="savebar-actions">
-        {!signedIn && <input type="email" required autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />}
-        <button disabled={busy || (!signedIn && !email)}>{busy ? "Saving…" : "Save & track"}</button>
+      <div className="actions">
+        {saved.length > 1 && saved.filter((x) => x.user_id !== chart.user_id).slice(0, 3).map((x) => (
+          <button key={x.user_id} className="chip" onClick={() => onOpen(x)}>{x.name || x.birth.place || x.birth.date}</button>
+        ))}
+        {paid ? (
+          <label className="switch" title="Transit alerts by email">
+            <input type="checkbox" checked={on} disabled={busy} onChange={(e) => toggle(e.target.checked)} />
+            <span className="slider" /><span>Alerts</span>
+          </label>
+        ) : null}
+        {paid && on && <PushButton />}
       </div>
+      {!paid && <Locked what="Get an email and a phone notification before every transit that matters for this chart" />}
       {err && <div className="notice warn">{err}</div>}
-    </form>
+    </div>
   );
 }
 

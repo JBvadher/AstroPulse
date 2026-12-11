@@ -1,0 +1,61 @@
+import { useEffect, useState } from "react";
+import { ApiError, Level, Plan, createOrder, getPlan, verifyPayment } from "./api";
+import { useSession } from "./hooks";
+
+const RANK: Record<Level, number> = { free: 0, basic: 1, premium: 2 };
+export const atLeast = (have: Level | undefined, need: Level) => RANK[have ?? "free"] >= RANK[need];
+
+/** The signed-in user's plan, refreshed after every purchase. */
+export function usePlan(): Plan | null {
+  const session = useSession();
+  const [plan, setPlan] = useState<Plan | null>(null);
+  useEffect(() => {
+    if (!session) { setPlan(null); return; }
+    const load = () => getPlan().then(setPlan).catch(() => setPlan({ level: "free", basic: false, premium_until: null }));
+    load();
+    window.addEventListener("astropulse-plan", load);
+    return () => window.removeEventListener("astropulse-plan", load);
+  }, [session?.email]); // eslint-disable-line react-hooks/exhaustive-deps
+  return plan;
+}
+
+declare global { interface Window { Razorpay?: any } }
+
+function loadCheckout(): Promise<void> {
+  if (window.Razorpay) return Promise.resolve();
+  return new Promise((ok, fail) => {
+    const s = document.createElement("script");
+    s.src = "https://checkout.razorpay.com/v1/checkout.js";
+    s.onload = () => ok();
+    s.onerror = () => fail(new Error("Couldn't load the payment window. Check your connection and try again."));
+    document.head.appendChild(s);
+  });
+}
+
+export const PLAN_COPY = {
+  basic: { name: "Astro Pulse Plus", price: "₹51", per: "one time" },
+  premium: { name: "Astro Pulse Pro", price: "₹151", per: "per month" },
+};
+
+/** Opens Razorpay Checkout; resolves with the new plan once the server has verified the payment. */
+export async function buy(plan: "basic" | "premium"): Promise<Plan | null> {
+  await loadCheckout();
+  const order = await createOrder(plan);
+  return new Promise((resolve, reject) => {
+    const rzp = new window.Razorpay({
+      key: order.key_id, order_id: order.order_id, amount: order.amount, currency: order.currency,
+      name: "Astro Pulse", description: `${PLAN_COPY[plan].name} (${PLAN_COPY[plan].price} ${PLAN_COPY[plan].per})`,
+      prefill: { email: order.email }, theme: { color: "#7c5cff" },
+      handler: async (r: any) => {
+        try {
+          const p = await verifyPayment(r);
+          window.dispatchEvent(new Event("astropulse-plan"));
+          resolve(p);
+        } catch (e) { reject(e); }
+      },
+      modal: { ondismiss: () => resolve(null) },
+    });
+    rzp.on("payment.failed", (r: any) => reject(new ApiError(r?.error?.description ?? "Payment failed. No money was taken.", 402)));
+    rzp.open();
+  });
+}

@@ -17,7 +17,7 @@ from engine.synthesizer import render_welcome
 from engine.transit_scanner import Event
 from engine.jyotish_core import fmt_lon, nakshatra_info
 
-from . import activity, auth, common
+from . import activity, auth, common, plans
 from .charts import blueprint_response, natal_from_birth
 
 IP_LIMIT_PER_HOUR = int(os.environ.get("REGISTER_IP_LIMIT_PER_HOUR", "10"))
@@ -33,11 +33,14 @@ def handler(event, _context):
     ip = common.client_ip(event)
     if common.rate_limited(f"register#{ip}", IP_LIMIT_PER_HOUR):
         return _bad("Too many registrations from this address. Please try again later.", 429)
-    session = auth.session_from_event(event)
+    session, err = auth.require_session(event)
+    if err:
+        return err
+    level = plans.level_of(session["email"])
+    alerts_on = level != "free"
     try:
         body = common.parse_json_body(event)
-        if session and not body.get("email"):
-            body["email"] = session["email"]
+        body["email"] = session["email"]  # alerts always go to the address you logged in with
         inp = common.validate_birth_input(body, require_email=True)
         inp = common.resolve_location(inp)
     except ValueError as exc:
@@ -57,9 +60,9 @@ def handler(event, _context):
 
     natal = natal_from_birth(inp)
     now = common.now_utc()
-    view = blueprint_response(natal, now)
+    view = blueprint_response(natal, now, level)
 
-    if same and verified and same.get("status") != "active":
+    if same and verified and same.get("status") != "active" and alerts_on:
         users.update_item(Key={"user_id": same["user_id"]},
                           UpdateExpression="SET #s = :s, confirmed_at = :t, natal_json = :n, engine_version = :v",
                           ExpressionAttributeNames={"#s": "status"},
@@ -72,11 +75,15 @@ def handler(event, _context):
             "message": "This chart is now active. Alerts will arrive at your email.", **view,
         })
 
-    if same and same.get("status") == "active":
+    if same and (same.get("status") == "active" or not alerts_on):
+        if same.get("status") == "pending":
+            users.update_item(Key={"user_id": same["user_id"]}, UpdateExpression="SET #s = :s",
+                              ExpressionAttributeNames={"#s": "status"}, ExpressionAttributeValues={":s": "paused"})
         # Already confirmed and tracked: show the chart, don't email again.
         return common.response(200, {
             "user_id": same["user_id"], "status": "active", "email_sent": False,
-            "message": "This chart is already being tracked for this email. Alerts are active.",
+            "status": "active" if alerts_on else "paused",
+            "message": "This chart is already saved to your account." + (" Alerts are active." if same.get("status") == "active" else " Turn on alerts from My account."),
             **view,
         })
 
@@ -100,7 +107,7 @@ def handler(event, _context):
             "birth": json.loads(json.dumps(inp), parse_float=str),
             "natal_json": json.dumps(natal, separators=(",", ":")),
             "engine_version": natal["engine_version"],
-            "status": "active" if verified else "pending",
+            "status": ("active" if alerts_on else "paused") if verified else "pending",
             "token": token,
             "created_at": now.isoformat(),
             "source_ip": ip,
@@ -110,9 +117,11 @@ def handler(event, _context):
     base = common.api_base(event)
     unsub = common.unsubscribe_url(base, user_id, token)
     conf = common.confirm_url(base, user_id, token)
-    upcoming = [Event(**{k: v for k, v in e.items() if k not in ("key", "id", "analysis")}) for e in view["upcoming"]]
+    upcoming = [Event(**{k: v for k, v in e.items() if k not in ("key", "id", "analysis", "locked")}) for e in view["upcoming"]]
     subject, html_body, text = render_welcome(natal, view["transits"], upcoming, None if verified else conf, unsub)
-    if verified:
+    if verified and not alerts_on:
+        email_sent, message = True, "Chart saved to your account. We emailed you its Natal Blueprint. Unlock alerts for ₹51 to hear before every transit."
+    elif verified:
         email_sent, message = True, "Chart saved and alerts are active. We emailed you its Natal Blueprint."
     else:
         email_sent, message = True, "Check your inbox (and Spam) and confirm your email to activate transit alerts."
@@ -130,7 +139,7 @@ def handler(event, _context):
 
     return common.response(201 if not same else 200, {
         "user_id": user_id,
-        "status": "active" if verified else "pending_confirmation",
+        "status": ("active" if alerts_on else "paused") if verified else "pending_confirmation",
         "email_sent": email_sent,
         "resent": bool(same),
         "message": message,
@@ -149,6 +158,9 @@ def _same_birth(stored: dict, inp: dict) -> bool:
 
 
 def preview_handler(event, _context):
+    session, err = auth.require_session(event)
+    if err:
+        return common.response(401, {"error": "Please log in to see your chart."})
     ip = common.client_ip(event)
     if common.rate_limited(f"preview#{ip}", PREVIEW_IP_LIMIT_PER_HOUR):
         return _bad("Too many requests. Please slow down.", 429)
@@ -158,7 +170,7 @@ def preview_handler(event, _context):
     except ValueError as exc:
         return _bad(str(exc))
     natal = natal_from_birth(inp)
-    return common.response(200, blueprint_response(natal, common.now_utc()))
+    return common.response(200, blueprint_response(natal, common.now_utc(), plans.level_of(session["email"])))
 
 
 def sky_handler(_event, _context):

@@ -22,8 +22,12 @@ def upcoming_events(natal: dict, now, days: int = UPCOMING_DAYS, min_severity: i
     return [e for e in scan_user(natal, sky) if e.severity >= min_severity]
 
 
-def blueprint_response(natal: dict, now) -> dict:
-    """What the frontend renders: natal chart, live transits and upcoming events."""
+FREE_ANALYSES = 1  # the first upcoming event's full report is free
+
+
+def blueprint_response(natal: dict, now, level: str = "premium") -> dict:
+    """What the frontend renders: natal chart, live transits and upcoming events.
+    On the free plan only the first event carries its full analysis; the rest are marked locked."""
     ups = upcoming_events(natal, now)
     natal_view = dict(natal)
     natal_view["ashtakavarga"] = {k: v for k, v in natal["ashtakavarga"].items() if k != "prastara"}
@@ -36,7 +40,12 @@ def blueprint_response(natal: dict, now) -> dict:
     return {
         "natal": natal_view,
         "transits": current_transits(natal, now),
-        "upcoming": [{**e.to_dict(), "analysis": _analysis(e, natal)} for e in sorted(ups, key=lambda e: e.exact_utc)],
+        "upcoming": [
+            {**e.to_dict(), "analysis": _analysis(e, natal)} if level != "free" or i < FREE_ANALYSES
+            else {**e.to_dict(), "analysis": None, "locked": True}
+            for i, e in enumerate(sorted(ups, key=lambda e: e.exact_utc))
+        ],
+        "plan": level,
     }
 
 

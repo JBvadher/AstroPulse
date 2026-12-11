@@ -33,7 +33,8 @@ export interface EventAnalysis {
   timeline: { start: string; peak: string; end: string }; dos: string[]; donts: string[]; remedies: string[];
   deep: { title: string; items: string[] }[];
 }
-export interface UpcomingEvent { id: string; type: string; title: string; summary: string; severity: number; exact_utc: string; tags: string[]; analysis?: EventAnalysis | null }
+export interface UpcomingEvent { id: string; type: string; title: string; summary: string; severity: number; exact_utc: string; tags: string[]; analysis?: EventAnalysis | null; locked?: boolean }
+export type Level = "free" | "basic" | "premium";
 export interface Blueprint {
   natal: Natal;
   transits: {
@@ -44,6 +45,7 @@ export interface Blueprint {
   upcoming: UpcomingEvent[];
   message?: string;
   email_sent?: boolean;
+  plan?: Level;
 }
 
 // ---------------------------------------------------------------- session
@@ -87,7 +89,8 @@ export interface ChartSummary {
   last_alert_at?: string; alerts_sent?: number; lagna?: string; moon?: string;
   birth: { date: string; time: string; place?: string; latitude: number | string; longitude: number | string; timezone?: string; ayanamsa?: string; name?: string };
 }
-export interface Me { email: string; is_admin: boolean; charts: ChartSummary[] }
+export interface Plan { level: Level; basic: boolean; premium_until: string | null; admin?: boolean; prices?: { basic: number; premium: number }; key_id?: string; payments_enabled?: boolean; premium_days?: number }
+export interface Me { email: string; is_admin: boolean; charts: ChartSummary[]; plan?: Plan }
 export const getMe = () => request<Me>("GET", "/api/me");
 export const getMyChart = (id: string) => request<Blueprint & { chart: ChartSummary }>("GET", `/api/me/charts/${id}`);
 export const updateChart = (id: string, patch: Record<string, unknown>) =>
@@ -137,3 +140,14 @@ export async function searchPlaces(q: string, signal?: AbortSignal): Promise<Pla
     return { label, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] };
   });
 }
+
+// ---------------------------------------------------------------- plans, payments, push
+export const getPlan = () => request<Plan>("GET", "/api/me/plan");
+export const createOrder = (plan: "basic" | "premium") =>
+  post<{ order_id: string; amount: number; currency: string; key_id: string; email: string }>("/api/pay/order", { plan });
+export const verifyPayment = (r: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) =>
+  post<Plan & { ok?: boolean; pending?: boolean; message?: string }>("/api/pay/verify", r);
+export const pushKey = () => request<{ public_key: string }>("GET", "/api/push/key");
+export const pushSubscribe = (subscription: PushSubscriptionJSON) => post("/api/push/subscribe", { subscription });
+export const pushUnsubscribe = (endpoint: string) => post("/api/push/unsubscribe", { endpoint });
+export const pushTest = () => post<{ sent: number }>("/api/push/test", {});

@@ -23,7 +23,7 @@ from engine.jyotish_core import ENGINE_VERSION
 from engine.synthesizer import render_digest
 from engine.transit_scanner import Event, Sky, filter_due, scan_user
 
-from . import activity, common
+from . import activity, common, plans, push
 from .charts import natal_from_birth
 
 RUN_INTERVAL = timedelta(hours=float(os.environ.get("RUN_INTERVAL_HOURS", "6")))
@@ -104,6 +104,12 @@ def process_user(user: dict, skies: dict, now: datetime) -> dict:
                                    user_id=user["user_id"], events=batch, writer=writer)
     for e in batch:
         record_sent(user["user_id"], e, msg_id)
+    try:
+        top = batch[0]
+        more = f" (+{len(batch) - 1} more)" if len(batch) > 1 else ""
+        push.send(user["email"], top.title + more, (top.summary or "")[:200], "./#/account")
+    except Exception:  # noqa: BLE001 - push is a bonus; the email already went out
+        common.log.exception("push failed")
     common.users_table().update_item(
         Key={"user_id": user["user_id"]},
         UpdateExpression="SET last_alert_at = :t ADD alerts_sent :n",
@@ -120,7 +126,14 @@ def handler(event, context):
     skies: dict = {}
     stats = {"users": 0, "emails": 0, "events": 0, "errors": 0, "deferred": 0}
     errors: list[str] = []
+    paid: dict[str, bool] = {}
     for user in iter_active_users():
+        email = user.get("email", "")
+        if email not in paid:
+            paid[email] = plans.at_least(email, "basic")
+        if not paid[email]:
+            stats["skipped_free"] = stats.get("skipped_free", 0) + 1
+            continue
         if time.time() - started > TIME_BUDGET_SECONDS:
             stats["deferred"] += 1  # picked up next run; events stay "due" for 36h
             continue

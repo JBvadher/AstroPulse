@@ -5,6 +5,9 @@ import {
 } from "../lib/api";
 import { go } from "../lib/hooks";
 import { Results } from "./Results";
+import { Plans } from "./Plans";
+import { PushButton } from "./PushButton";
+import { atLeast, usePlan } from "../lib/plan";
 
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "never");
 const STATUS: Record<string, string> = {
@@ -21,16 +24,9 @@ export function Account() {
   const [opening, setOpening] = useState<string | null>(null);
   const viewRef = useRef<HTMLDivElement>(null);
 
-  // Logging in with an emailed code already proves the address, so any chart still waiting for the
-  // old confirmation link is switched on here (the backend does this too from now on).
-  const load = () => getMe().then(async (m) => {
-    const pending = m.charts.filter((c) => c.status === "pending");
-    if (pending.length) {
-      const fixed = await Promise.all(pending.map((c) => updateChart(c.user_id, { status: "active" }).then((r) => r.chart).catch(() => c)));
-      m = { ...m, charts: m.charts.map((c) => fixed.find((f) => f.user_id === c.user_id) ?? c) };
-    }
-    setMe(m);
-  }).catch((e) => setErr(e.message));
+  const plan = usePlan();
+  const paid = atLeast(plan?.level, "basic");
+  const load = () => getMe().then(setMe).catch((e) => setErr(e.message));
   useEffect(() => { load(); }, []);
   useEffect(() => { if (view) viewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [view]);
 
@@ -56,6 +52,9 @@ export function Account() {
             <button className="secondary" onClick={() => logout().then(() => go("/"))}>Log out</button>
           </div>
         </div>
+        <p className="plan-line">Plan: <b>{plan?.admin ? "Admin (everything unlocked)" : plan?.level === "premium" ? "Pro" : plan?.level === "basic" ? "Plus" : "Free"}</b>
+          {plan?.level === "premium" && plan.premium_until && <span className="muted"> · until {new Date(plan.premium_until).toLocaleDateString(undefined, { dateStyle: "medium" })}</span>}
+          {paid && <> · <PushButton /></>}</p>
         <EmailChanger email={me.email} onChanged={(m) => { setMe(m); const s = getSession(); if (s) setSession({ ...s, email: m.email }); }} />
       </div>
 
@@ -80,8 +79,12 @@ export function Account() {
                 getMyChart(c.user_id).then(setView).catch(alertErr).finally(() => setOpening(null));
               }}>{opening === c.user_id ? "Opening…" : "Open"}</button>
               <button className="secondary" onClick={() => { rememberBirth(chartToInput(c)); go("/"); }}>Use in form</button>
-              {c.status === "active" && <button className="secondary" onClick={() => patch(c, { status: "paused" })}>Pause</button>}
-              {["paused", "pending", "unsubscribed"].includes(c.status) && <button className="secondary" onClick={() => patch(c, { status: "active" })}>Turn alerts on</button>}
+              {paid ? (
+                <label className="switch" title="Transit alerts by email">
+                  <input type="checkbox" checked={c.status === "active"} onChange={(e) => patch(c, { status: e.target.checked ? "active" : "paused" })} />
+                  <span className="slider" /><span>Alerts</span>
+                </label>
+              ) : <button className="secondary" onClick={() => document.getElementById("plans")?.scrollIntoView({ behavior: "smooth" })}>🔒 Turn on alerts</button>}
               <button className="secondary" onClick={() => setEditing(editing === c.user_id ? null : c.user_id)}>Edit</button>
               <button className="danger" onClick={() => {
                 if (confirm(`Delete "${c.name || c.birth.place}"? This can't be undone.`))
@@ -92,6 +95,7 @@ export function Account() {
           </div>
         ))}
       </div>
+      {!atLeast(plan?.level, "premium") && <div id="plans"><Plans title={paid ? "Upgrade to Pro" : "Turn on alerts for ₹51"} /></div>}
       {view && <div ref={viewRef} className="opened"><Results data={view} /></div>}
     </div>
   );

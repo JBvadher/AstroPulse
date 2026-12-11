@@ -4,7 +4,7 @@ import { go } from "../lib/hooks";
 
 const LAST_EMAIL = "astropulse.lastEmail";
 
-export function Login({ next = "/account" }: { next?: string }) {
+export function Login({ next = "/account", onDone, intro }: { next?: string; onDone?: () => void; intro?: string }) {
   const [email, setEmail] = useState(() => localStorage.getItem(LAST_EMAIL) ?? "");
   const [code, setCode] = useState("");
   const [step, setStep] = useState<"email" | "code">("email");
@@ -28,14 +28,14 @@ export function Login({ next = "/account" }: { next?: string }) {
     try {
       const s = await verifyLogin(email.trim(), code.trim());
       setSession(s);
-      go(s.is_admin && next === "/admin" ? "/admin" : next);
+      if (onDone) onDone(); else go(s.is_admin && next === "/admin" ? "/admin" : next);
     } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
   }
 
   return (
-    <div className="card form narrow">
-      <h2>Log in</h2>
-      <p className="muted">No password. We email you a 6-digit code, and you stay signed in on this device for 30 days.</p>
+    <div className={onDone ? "form" : "card form narrow"}>
+      <h2>{onDone ? "First, your email" : "Log in"}</h2>
+      <p className="muted">{intro ?? "No password. We email you a 6-digit code, and you stay signed in on this device for 30 days."}</p>
       {step === "email" ? (
         <form onSubmit={send}>
           <label>Email<input type="email" name="email" autoComplete="email" required autoFocus value={email}
