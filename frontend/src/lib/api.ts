@@ -28,7 +28,12 @@ export interface Natal {
   dashas: { mahadashas: { lord: string; start: string; end: string; sub: { lord: string; start: string; end: string }[] }[] };
 }
 export interface TransitRow { position: string; house_from_lagna: number; house_from_moon: number; sav: number; bav?: number; retrograde: boolean; nakshatra: string; gochara_from_moon?: string }
-export interface UpcomingEvent { id: string; type: string; title: string; summary: string; severity: number; exact_utc: string; tags: string[] }
+export interface EventAnalysis {
+  tone: string; mechanics: string[]; domains: { domain: string; houses: string; text: string }[];
+  timeline: { start: string; peak: string; end: string }; dos: string[]; donts: string[]; remedies: string[];
+  deep: { title: string; items: string[] }[];
+}
+export interface UpcomingEvent { id: string; type: string; title: string; summary: string; severity: number; exact_utc: string; tags: string[]; analysis?: EventAnalysis | null }
 export interface Blueprint {
   natal: Natal;
   transits: {

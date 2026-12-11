@@ -207,3 +207,23 @@ tr.click { cursor: pointer; }
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
   .reveal { opacity: 1; transform: none; filter: none; }
 }
+
+/* event analysis */
+.ev-body { flex: 1; min-width: 0; }
+.tone { margin-left: 8px; font-size: 11px; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line2); color: var(--muted); text-transform: capitalize; }
+.tone.supportive { color: #86efac; border-color: rgba(74, 222, 128, .4); } .tone.challenging { color: #fca5a5; border-color: rgba(248, 113, 113, .4); } .tone.mixed { color: #fcd34d; border-color: rgba(251, 191, 36, .4); }
+.analysis { margin-top: 8px; border: 1px solid var(--line); border-radius: 12px; background: rgba(8, 6, 26, .45); }
+.analysis summary { cursor: pointer; padding: 9px 13px; color: var(--accent2); font-weight: 600; font-size: 13px; list-style: none; }
+.analysis summary::-webkit-details-marker { display: none; }
+.analysis summary::before { content: "▸"; display: inline-block; margin-right: 8px; transition: transform .3s; }
+.analysis[open] summary::before { transform: rotate(90deg); }
+.analysis[open] > *:not(summary) { animation: rise .5s cubic-bezier(.2, .8, .2, 1) both; }
+.analysis > *:not(summary) { padding: 0 14px; }
+.analysis h4 { margin: 14px 0 4px; color: var(--gold); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+.analysis ul { margin: 0; padding-left: 18px; font-size: 13px; color: #d6d2f0; } .analysis li { margin: 4px 0; }
+.analysis h4.ok { color: #86efac; } .analysis h4.bad { color: #fca5a5; } .analysis h4.gold { color: var(--gold); }
+.tl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 4px; }
+.tl div { border-left: 3px solid var(--accent2); padding: 2px 10px; font-size: 13px; } .tl div:nth-child(2) { border-color: var(--gold); } .tl div:nth-child(3) { border-color: var(--accent3); }
+.tl span { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding-bottom: 14px !important; }
+@media (max-width: 760px) { .three, .tl { grid-template-columns: 1fr; } }

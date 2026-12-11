@@ -34,6 +34,19 @@ frontend/  (GitHub Pages, Vite + React + TS)  ──POST /api/register-chart─�
 
 Emails go out for events at or above `MinSeverity` (default **5**). For a typical chart that is about 1–2 emails a week, with the important events batched together.
 
+### Analysis written for every event
+
+Each alert (and each upcoming event on the website, under "Full analysis") explains the event against your own chart: the mechanics (lordships, dignity, Ashtakavarga SAV/BAV and Kakshya, Dasha synchronisation), how it shows up in each area of life, and a begins / peak / settles timeline. On top of that it runs the classical transit checks:
+
+- Gochara from the natal Moon with **Vedha** (obstruction) and **Vipareeta Vedha**, including the Sun–Saturn and Moon–Mercury exceptions
+- **Tara Bala** of the transit nakshatra from your Janma nakshatra
+- **Murti Nirnaya** (gold / silver / copper / iron) for sign ingresses
+- the planet's **graha drishti** onto your houses and natal planets
+- **double transit** of Jupiter and Saturn onto the activated house, from Lagna and Moon
+- **Dasha linkage** to the running Maha, Antar and Pratyantar lords
+- the planet's natal promise and the **dispositor** chain
+- a primer on the event type and how long the planet stays
+
 ## Accuracy and reference tests
 
 `backend/tests` checks the engine against published values: Lahiri ayanamsa at J2000; the 2025 Saturn→Pisces, Jupiter→Gemini, Jupiter→Cancer, Jupiter retrograde back into Gemini, and Rahu/Ketu ingress dates; Mercury, Venus, Jupiter and Saturn stations; the 2024–2026 solar and lunar eclipses (type and time of maximum); lunations; and published charts (Indira Gandhi: Cancer Lagna, Moon in Uttara Ashadha; Vivekananda's 1863 chart, which tests historical Kolkata time offsets). It also checks classical rules: navamsa and dasamsa mapping, nakshatra boundaries, Ashtakavarga totals (each BAV total and **SAV = 337**) over 200 random charts, Vimshottari balance and span, functional-nature cases, DST ambiguity, and that every reported contact is exact to within 0.01°.
