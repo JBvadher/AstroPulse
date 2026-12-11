@@ -13,7 +13,7 @@ export interface BirthInput {
 
 export interface Nakshatra { name: string; pada: number; lord: string }
 export interface Planet {
-  formatted: string; sign: string; sign_index: number; house: number; retrograde: boolean;
+  longitude: number; degree_in_sign?: number; speed?: number; formatted: string; sign: string; sign_index: number; house: number; retrograde: boolean;
   nakshatra: Nakshatra; dignity: string; d9_sign: string; d9_sign_index: number; d10_sign: string;
   d10_sign_index: number; vargottama: boolean; combust: boolean; neechabhanga?: string[];
 }
@@ -21,13 +21,13 @@ export interface Natal {
   name: string | null;
   ayanamsa: string; ayanamsa_value: number; warnings: string[];
   birth: { local_iso: string; timezone: string; place: string | null; latitude: number; longitude: number };
-  lagna: { formatted: string; sign: string; sign_index: number; d9_sign_index: number; d10_sign_index: number; nakshatra: Nakshatra; lord: string };
+  lagna: { longitude: number; formatted: string; sign: string; sign_index: number; d9_sign_index: number; d10_sign_index: number; nakshatra: Nakshatra; lord: string };
   planets: Record<string, Planet>;
   functional_nature: Record<string, { nature: string; houses_owned: number[]; tags: string[] }>;
   ashtakavarga: { bav: Record<string, number[]>; sav: number[]; sav_total: number };
   dashas: { mahadashas: { lord: string; start: string; end: string; sub: { lord: string; start: string; end: string }[] }[] };
 }
-export interface TransitRow { position: string; house_from_lagna: number; house_from_moon: number; sav: number; bav?: number; retrograde: boolean; nakshatra: string; gochara_from_moon?: string }
+export interface TransitRow { position: string; longitude?: number; pada?: number; house_from_lagna: number; house_from_moon: number; sav: number; bav?: number; retrograde: boolean; nakshatra: string; gochara_from_moon?: string }
 export interface EventAnalysis {
   tone: string; mechanics: string[]; domains: { domain: string; houses: string; text: string }[];
   timeline: { start: string; peak: string; end: string }; dos: string[]; donts: string[]; remedies: string[];

@@ -1,20 +1,22 @@
-import { useMemo, useState } from "react";
+import { ReactNode, useMemo, useState } from "react";
 import { Blueprint, EventAnalysis } from "../lib/api";
-import { Insight, insights, welcome } from "../lib/insights";
+import { Insight, insights, periodGuide, welcome } from "../lib/insights";
 import { Ashtakavarga } from "./Ashtakavarga";
 import { ChartStyle, Kundli, TransitKundli } from "./Kundli";
+import { Nakshatras } from "./Nakshatras";
 import { Numerology } from "./Numerology";
 
 const fmt = (iso: string, tz: string) =>
   new Date(iso).toLocaleString(undefined, { timeZone: tz, dateStyle: "medium", timeStyle: "short" });
 const DASHA_LABEL: Record<string, string> = { mahadasha: "Mahadasha", antardasha: "Antardasha", pratyantardasha: "Pratyantar" };
 
-export function Results({ data, greet = false }: { data: Blueprint; greet?: boolean }) {
+export function Results({ data, greet = false, actions }: { data: Blueprint; greet?: boolean; actions?: ReactNode }) {
   const { natal, transits, upcoming } = data;
   const tz = natal.birth.timezone;
   const [style, setStyle] = useState<ChartStyle>("north");
   const hello = useMemo(() => welcome(data), [data]);
   const notes = useMemo(() => insights(data), [data]);
+  const guide = useMemo(() => periodGuide(data), [data]);
   const take = (i: number) => notes[i] && <InsightCard key={i} n={notes[i]} />;
   return (
     <div className="results">
@@ -29,6 +31,21 @@ export function Results({ data, greet = false }: { data: Blueprint; greet?: bool
           <p>{hello.text}</p>
         </div>
       )}
+
+      {actions}
+
+      <div className={`card reveal period ${guide.tone}`}>
+        <span className="eyebrow">Your current period</span>
+        <h3>{guide.headline}</h3>
+        {guide.summary && <p>{guide.summary}</p>}
+        <div className="period-cols">
+          <div><h4 className="ok">Your next steps</h4><ol>{guide.todo.map((x) => <li key={x}>{x}</li>)}</ol></div>
+          <div>
+            <h4 className="bad">Go easy on</h4><ul>{guide.avoid.map((x) => <li key={x}>{x[0].toUpperCase() + x.slice(1)}</li>)}</ul>
+            {guide.focus.length > 0 && <><h4 className="gold">Where life is active</h4><ul>{guide.focus.map((x) => <li key={x}>{x}</li>)}</ul></>}
+          </div>
+        </div>
+      </div>
 
       <div className="two charts">
         <Kundli natal={natal} style={style} onStyle={setStyle} />
@@ -66,6 +83,8 @@ export function Results({ data, greet = false }: { data: Blueprint; greet?: bool
         </div>
       </div>
 
+      <Nakshatras natal={natal} />
+
       <div className="insight-pair">{take(1)}{take(2)}</div>
 
       <div className="card reveal">
@@ -88,19 +107,22 @@ export function Results({ data, greet = false }: { data: Blueprint; greet?: bool
       <div className="insight-pair">{take(4)}{take(5)}</div>
 
       <div className="card reveal">
-        <h3>Upcoming events you'll be alerted about</h3>
+        <h3>Next 3 events for your chart</h3>
         {upcoming.length === 0 && <p className="muted">Nothing above the alert threshold in the next 45 days. A calm stretch to build on.</p>}
         <ul className="events">
-          {upcoming.map((e) => (
+          {upcoming.slice(0, 3).map((e) => (
             <li key={e.id}>
-              <span className={`sev s${Math.min(10, e.severity)}`}>{e.severity}</span>
-              <div className="ev-body"><b>{e.title}</b><br /><span className="muted">{fmt(e.exact_utc, tz)}</span>
-                {e.analysis && <span className={`tone ${e.analysis.tone}`}>{e.analysis.tone}</span>}
-                <p>{e.summary}</p>
-                {e.analysis && <Analysis a={e.analysis} />}</div>
+              <div className="ev-head">
+                <span className={`sev s${Math.min(10, e.severity)}`}>{e.severity}</span>
+                <div className="ev-body"><b>{e.title}</b><br /><span className="muted">{fmt(e.exact_utc, tz)}</span>
+                  {e.analysis && <span className={`tone ${e.analysis.tone}`}>{e.analysis.tone}</span>}
+                  <p>{e.summary}</p></div>
+              </div>
+              {e.analysis && <Analysis a={e.analysis} />}
             </li>
           ))}
         </ul>
+        {upcoming.length > 3 && <p className="muted">{upcoming.length - 3} more events follow in the next 45 days. Track this chart and each one arrives by email before it happens.</p>}
       </div>
 
       <Numerology date={natal.birth.local_iso.slice(0, 10)} name={natal.name} />

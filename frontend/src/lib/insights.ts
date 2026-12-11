@@ -136,3 +136,76 @@ export function ord(n?: number): string {
 export function transitSignIndex(position: string): number {
   return SIGNS.findIndex((s) => position.includes(s));
 }
+
+// ---------------------------------------------------------------- current period guide
+const DO: Record<string, string> = {
+  Sun: "Step up and take visible responsibility: lead a project, ask for the role, show your work.",
+  Moon: "Prioritise rest, home and emotional connection; keep a steady daily rhythm.",
+  Mars: "Pick one bold goal and act on it daily; exercise to channel the extra energy.",
+  Mercury: "Learn a skill, write, network and negotiate; paperwork and trade go well.",
+  Jupiter: "Study, teach, seek mentors and make long-term plans; generosity comes back to you.",
+  Venus: "Invest in relationships, beauty, art and comfort; partnerships flourish.",
+  Saturn: "Commit to slow, steady work and discipline; what you build now lasts decades.",
+  Rahu: "Try the unconventional, explore new fields or places; stay ethical as you climb.",
+  Ketu: "Simplify, finish old business and go inward; meditation and research pay off.",
+};
+const AVOID: Record<string, string> = {
+  Sun: "ego clashes with bosses or father figures",
+  Moon: "decisions made in an emotional rush",
+  Mars: "arguments, rash driving and impulsive risks",
+  Mercury: "signing anything without reading the fine print",
+  Jupiter: "over-promising, over-spending or over-confidence",
+  Venus: "overindulgence and avoiding hard conversations in love",
+  Saturn: "shortcuts and cutting corners; delays are part of the plan",
+  Rahu: "get-rich-quick schemes and obsessive chasing",
+  Ketu: "isolation and suddenly dropping commitments",
+};
+const REMEDY: Record<string, string> = {
+  Sun: "offer water to the rising Sun on Sundays", Moon: "spend time near water and honour your mother on Mondays",
+  Mars: "recite the Hanuman Chalisa on Tuesdays", Mercury: "feed green gram to birds or donate books on Wednesdays",
+  Jupiter: "respect teachers and donate yellow items on Thursdays", Venus: "keep your space beautiful and donate white sweets on Fridays",
+  Saturn: "serve the elderly or workers and light a sesame oil lamp on Saturdays", Rahu: "chant to Durga and keep your environment clean",
+  Ketu: "worship Ganesha and support animals, especially dogs",
+};
+
+export interface PeriodGuide { headline: string; tone: "bright" | "steady" | "careful"; summary: string; todo: string[]; avoid: string[]; focus: string[] }
+
+export function periodGuide(data: Blueprint): PeriodGuide {
+  const n = data.natal, t = data.transits;
+  const md = t.active_dasha.mahadasha?.lord, ad = t.active_dasha.antardasha?.lord;
+  const fn = (p?: string) => (p ? n.functional_nature[p]?.nature ?? "" : "");
+  const good = (p?: string) => /Benefic|Yogakaraka/i.test(fn(p));
+  const hard = (p?: string) => /Malefic/i.test(fn(p));
+  let score = 0;
+  if (good(md)) score++; if (hard(md)) score--;
+  if (good(ad)) score++; if (hard(ad)) score--;
+  if (t.sade_sati) score--;
+  const jup = t.planets.Jupiter, sat = t.planets.Saturn;
+  if (jup?.gochara_from_moon === "favourable") score++;
+  if (sat?.gochara_from_moon === "favourable") score++;
+  const tone = score >= 2 ? "bright" : score <= -1 ? "careful" : "steady";
+  const houses = (p?: string) => (p && p !== "Rahu" && p !== "Ketu" ? n.functional_nature[p]?.houses_owned ?? [] : []);
+  const placed = (p?: string) => (p ? n.planets[p]?.house : undefined);
+  const focusHouses = Array.from(new Set([placed(ad), ...houses(ad), placed(md)].filter((h): h is number => !!h))).slice(0, 4);
+  const focus = focusHouses.map((h) => `${ord(h)} house: ${HOUSE[h]}`);
+
+  const todo: string[] = [];
+  if (ad) todo.push(DO[ad]);
+  if (md && md !== ad) todo.push(DO[md]);
+  if (jup) todo.push(jup.gochara_from_moon === "favourable"
+    ? `Jupiter is favourable from your Moon (${ord(jup.house_from_moon)}): say yes to growth in ${HOUSE[jup.house_from_lagna].split(",")[0]}.`
+    : `Jupiter is in the ${ord(jup.house_from_moon)} from your Moon: grow slowly and verify advice before acting on it.`);
+  if (t.sade_sati) todo.push(`You are in ${t.sade_sati.phase}: keep routines tight, save money and be patient; Saturn rewards steady effort.`);
+  else if (sat?.gochara_from_moon === "favourable") todo.push(`Saturn supports you from the ${ord(sat.house_from_moon)} house from your Moon: a good time for long-term commitments.`);
+  if (ad) todo.push(`Simple remedy for ${ad}: ${REMEDY[ad]}.`);
+
+  const avoid = Array.from(new Set([ad, md].filter((p): p is string => !!p).map((p) => AVOID[p])));
+  const weakest = Object.entries(t.planets).filter(([p, r]) => r.bav != null && !["Moon"].includes(p)).sort((a, b) => (a[1].bav ?? 9) - (b[1].bav ?? 9))[0];
+  if (weakest && (weakest[1].bav ?? 9) <= 2) avoid.push(`pushing hard on ${HOUSE[weakest[1].house_from_lagna].split(",")[0]} right now (${weakest[0]} is weak there with ${weakest[1].bav} bindu${weakest[1].bav === 1 ? "" : "s"})`);
+
+  const headline = md && ad ? `${md}–${ad} period: ${tone === "bright" ? "a season of momentum" : tone === "careful" ? "a season to build patiently" : "a season of steady progress"}` : "Your current period";
+  const summary = md && ad
+    ? `You are in ${md} Mahadasha with ${ad} Antardasha until ${new Date(t.active_dasha.antardasha.end).toLocaleDateString(undefined, { month: "long", year: "numeric" })}. ${md} sets the big theme (${DASHA_THEME[md]}), while ${ad} decides what is active right now (${DASHA_THEME[ad]}).`
+    : "";
+  return { headline, tone, summary, todo, avoid, focus };
+}
