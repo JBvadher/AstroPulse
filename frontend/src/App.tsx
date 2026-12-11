@@ -14,6 +14,15 @@ export default function App() {
   const route = useRoute();
   const session = useSession();
   useSpotlight();
+  const isPrivate = ["/login", "/account", "/admin"].includes(route);
+  useEffect(() => {
+    // The crawlable guide content in index.html belongs to the home page only; private pages are never indexed.
+    document.body.dataset.route = isPrivate ? "private" : "home";
+    let robots = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
+    if (robots) robots.content = isPrivate ? "noindex, nofollow" : "index, follow, max-image-preview:large";
+    document.title = { "/login": "Log in – Astro Pulse", "/account": "My account – Astro Pulse", "/admin": "Admin – Astro Pulse" }[route]
+      ?? "Astro Pulse – Vedic Transit Alerts for Your Exact Birth Chart";
+  }, [route, isPrivate]);
 
   return (
     <>
@@ -34,8 +43,7 @@ export default function App() {
       {route === "/login" && <Login />}
       {route === "/account" && (session ? <Account /> : <Login next="/account" />)}
       {route === "/admin" && (session ? (session.is_admin ? <Admin /> : <div className="notice warn">This page is for admins only.</div>) : <Login next="/admin" />)}
-      {!["/login", "/account", "/admin"].includes(route) && <Home signedIn={session?.email ?? null} />}
-      <footer className="muted">Swiss Ephemeris · sidereal zodiac · Vimshottari · Ashtakavarga. Astrology describes tendencies, not certainties.</footer>
+      {!isPrivate && <Home signedIn={session?.email ?? null} />}
     </main>
     </>
   );

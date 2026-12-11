@@ -3,15 +3,151 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Astro Pulse – Vedic transit alerts for your exact chart</title>
-    <meta name="description" content="Astro Pulse tracks live sidereal transits against your exact birth chart and emails you before every major event." />
+    <title>Astro Pulse – Vedic Transit Alerts for Your Exact Birth Chart</title>
+    <meta name="description" content="Free Vedic transit alerts for your exact birth chart: Sade Sati, Saturn and Jupiter transits, eclipses and Dasha changes, emailed before they happen." />
+    <link rel="canonical" href="https://jbvadher.github.io/AstroPulse/" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta name="theme-color" content="#05040f" />
+    <meta name="author" content="Astro Pulse" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Astro Pulse" />
+    <meta property="og:title" content="Astro Pulse – Vedic transit alerts for your exact chart" />
+    <meta property="og:description" content="Live sidereal transits measured against your birth chart, with an email before every event that matters." />
+    <meta property="og:url" content="https://jbvadher.github.io/AstroPulse/" />
+    <meta property="og:image" content="https://jbvadher.github.io/AstroPulse/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Astro Pulse zodiac wheel with orbiting planets" />
+    <meta property="og:locale" content="en_IN" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Astro Pulse – Vedic transit alerts for your exact chart" />
+    <meta name="twitter:description" content="Live sidereal transits measured against your birth chart, with an email before every event that matters." />
+    <meta name="twitter:image" content="https://jbvadher.github.io/AstroPulse/og.png" />
+
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icon-512.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "WebApplication",
+          "@id": "https://jbvadher.github.io/AstroPulse/#app",
+          "name": "Astro Pulse",
+          "url": "https://jbvadher.github.io/AstroPulse/",
+          "applicationCategory": "LifestyleApplication",
+          "operatingSystem": "Any (web browser)",
+          "description": "Vedic astrology transit alerts calculated against your exact birth chart with Swiss Ephemeris, sidereal zodiac (Lahiri), Vimshottari Dasha and Ashtakavarga.",
+          "offers": { "@type": "Offer", "price": "0", "priceCurrency": "INR" },
+          "featureList": [
+            "Natal chart (D1, D9, D10) with North and South Indian layouts",
+            "Live sidereal transits from Lagna and Moon",
+            "Sade Sati, Ashtama and Kantaka Shani tracking",
+            "Eclipse, station, combustion and planetary war alerts",
+            "Ashtakavarga, Kakshya, Vedha and Tara Bala analysis",
+            "Vimshottari Dasha synchronisation",
+            "Email alerts before every major transit"
+          ]
+        },
+        {
+          "@type": "WebSite",
+          "@id": "https://jbvadher.github.io/AstroPulse/#site",
+          "name": "Astro Pulse",
+          "url": "https://jbvadher.github.io/AstroPulse/",
+          "inLanguage": "en"
+        },
+        {
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "Is Astro Pulse free?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Yes. Creating your chart, seeing live transits and receiving email alerts is free." }
+            },
+            {
+              "@type": "Question",
+              "name": "Which zodiac and ayanamsa does Astro Pulse use?",
+              "acceptedAnswer": { "@type": "Answer", "text": "The sidereal zodiac with Lahiri (Chitrapaksha) ayanamsa by default. True Chitrapaksha, Raman and Krishnamurti (KP) are also available. Positions come from the Swiss Ephemeris." }
+            },
+            {
+              "@type": "Question",
+              "name": "Which transits will I be alerted about?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Sign and nakshatra ingresses, retrograde and direct stations, eclipses and lunations on your natal points, Sade Sati phases, conjunctions and aspects to natal planets and Lagna, combustion, planetary wars, gandanta, Kakshya changes of Jupiter and Saturn, and Dasha changes. Each is scored for your chart and only significant ones are emailed." }
+            },
+            {
+              "@type": "Question",
+              "name": "How far ahead do alerts arrive?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Slow-planet events such as Saturn or Jupiter ingresses and eclipses are announced up to two weeks ahead; faster events a few days ahead. The scan runs every six hours." }
+            },
+            {
+              "@type": "Question",
+              "name": "Do I need an exact birth time?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Yes, for house-based results. The Lagna changes roughly every two hours, so an accurate birth time gives accurate houses. Moon-based results such as Sade Sati are less sensitive to birth time." }
+            }
+          ]
+        }
+      ]
+    }
+    </script>
   </head>
   <body>
     <div id="root"></div>
+
+    <!-- Static, crawlable content. Rendered for everyone below the app. -->
+    <div class="static-seo">
+      <section class="card" id="how-it-works">
+        <h2>How Astro Pulse works</h2>
+        <ol>
+          <li><b>Enter your birth date, exact time and place.</b> We resolve the historical time zone and compute your sidereal chart with the Swiss Ephemeris: Lagna, nine grahas, nakshatras and padas, Navamsa (D9), Dasamsa (D10), functional benefics and malefics, Vimshottari Dasha and Ashtakavarga.</li>
+          <li><b>Every six hours we scan the sky against your chart.</b> Exact event times are solved numerically, so a Saturn ingress or Jupiter station is timed to the minute, not the day.</li>
+          <li><b>Each event is scored for you.</b> House from Lagna and Moon, SAV and BAV bindus, Kakshya, Vedha, Tara Bala, double transit and links to your running Dasha decide how strongly it lands.</li>
+          <li><b>You get an email before it matters,</b> with the mechanics, how it shows up in career, money, relationships and health, the peak window, what to do and avoid, and remedies.</li>
+        </ol>
+      </section>
+
+      <section class="card" id="events">
+        <h2>Transits we track for your chart</h2>
+        <ul class="cols">
+          <li><a href="./learn/sade-sati.html">Sade Sati</a>, Ashtama and Kantaka Shani phases</li>
+          <li><a href="./learn/saturn-transit.html">Saturn transits</a> through your houses</li>
+          <li><a href="./learn/jupiter-transit.html">Jupiter transits</a> and the Jupiter–Saturn double transit</li>
+          <li>Rahu and Ketu axis changes</li>
+          <li><a href="./learn/eclipses.html">Solar and lunar eclipses</a> on your natal points</li>
+          <li>Retrograde and direct stations</li>
+          <li>Conjunctions and aspects to natal planets and Lagna</li>
+          <li>Planetary returns, combustion and planetary war (Graha Yuddha)</li>
+          <li>Gandanta crossings and nakshatra ingresses, including your Janma nakshatra</li>
+          <li>Kakshya changes of Saturn and Jupiter</li>
+          <li><a href="./learn/vimshottari-dasha.html">Vimshottari Dasha</a> changes and Dasha-synchronised transits</li>
+        </ul>
+      </section>
+
+      <section class="card" id="faq">
+        <h2>Frequently asked questions</h2>
+        <details><summary>Is Astro Pulse free?</summary><p>Yes. Creating your chart, seeing live transits and receiving email alerts is free.</p></details>
+        <details><summary>Which zodiac and ayanamsa does it use?</summary><p>The sidereal zodiac with Lahiri (Chitrapaksha) ayanamsa by default. True Chitrapaksha, Raman and Krishnamurti (KP) are also available. Positions come from the Swiss Ephemeris.</p></details>
+        <details><summary>Which transits will I be alerted about?</summary><p>Sign and nakshatra ingresses, stations, eclipses and lunations on your natal points, Sade Sati phases, conjunctions and aspects to natal planets, combustion, planetary wars, gandanta, Kakshya changes and Dasha changes. Each is scored for your chart, and only significant ones are emailed.</p></details>
+        <details><summary>How far ahead do alerts arrive?</summary><p>Slow-planet events such as Saturn or Jupiter ingresses and eclipses are announced up to two weeks ahead; faster events a few days ahead. The scan runs every six hours.</p></details>
+        <details><summary>Do I need an exact birth time?</summary><p>Yes, for house-based results. The Lagna changes roughly every two hours, so an accurate birth time gives accurate houses. Moon-based results such as Sade Sati are less sensitive to birth time.</p></details>
+      </section>
+
+      <footer class="site-footer">
+        <nav aria-label="Guides">
+          <a href="./learn/sade-sati.html">Sade Sati</a> ·
+          <a href="./learn/saturn-transit.html">Saturn transit</a> ·
+          <a href="./learn/jupiter-transit.html">Jupiter transit</a> ·
+          <a href="./learn/eclipses.html">Eclipses</a> ·
+          <a href="./learn/vimshottari-dasha.html">Vimshottari Dasha</a>
+        </nav>
+        <p>Swiss Ephemeris · sidereal zodiac · Vimshottari · Ashtakavarga. Astrology describes tendencies, not certainties.</p>
+      </footer>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
