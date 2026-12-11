@@ -12,7 +12,7 @@ export function Results({ data }: { data: Blueprint }) {
     <div className="results">
       {data.message && <div className={`notice ${data.email_sent === false ? "warn" : ""}`}>{data.message}</div>}
       {natal.warnings.map((w) => <div key={w} className="notice warn">{w}</div>)}
-      <div className="card">
+      <div className="card reveal">
         <h2>Natal Blueprint{natal.name ? ` – ${natal.name}` : ""}</h2>
         <p className="muted">{natal.birth.local_iso} · {tz} · {natal.birth.place} · {natal.ayanamsa} {natal.ayanamsa_value.toFixed(4)}°</p>
         <p><b>Lagna</b> {natal.lagna.formatted} ({natal.lagna.nakshatra.name} {natal.lagna.nakshatra.pada}), lord {natal.lagna.lord}</p>
@@ -35,7 +35,7 @@ export function Results({ data }: { data: Blueprint }) {
       </div>
       <div className="two">
         <Kundli natal={natal} />
-        <div className="card">
+        <div className="card reveal">
           <h3>Vimshottari Dasha now</h3>
           <ul>
             {Object.entries(transits.active_dasha).map(([lvl, d]) => (
@@ -47,7 +47,7 @@ export function Results({ data }: { data: Blueprint }) {
         </div>
       </div>
       <Ashtakavarga natal={natal} />
-      <div className="card">
+      <div className="card reveal">
         <h3>Live transits on your chart</h3>
         <div className="scroll">
           <table>
@@ -61,7 +61,7 @@ export function Results({ data }: { data: Blueprint }) {
           </table>
         </div>
       </div>
-      <div className="card">
+      <div className="card reveal">
         <h3>Upcoming events you would be alerted about</h3>
         {upcoming.length === 0 && <p className="muted">Nothing above the alert threshold in the next 45 days.</p>}
         <ul className="events">

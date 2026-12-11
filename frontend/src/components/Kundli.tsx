@@ -60,7 +60,7 @@ export function Kundli({ natal }: { natal: Natal }) {
   const [style, setStyle] = useState<"south" | "north">("north");
   const data = placements(natal, div);
   return (
-    <div className="card">
+    <div className="card reveal">
       <div className="toolbar">
         <h3>{div === "D1" ? "Rashi (D1)" : div === "D9" ? "Navamsa (D9)" : "Dasamsa (D10)"}</h3>
         <div className="seg">

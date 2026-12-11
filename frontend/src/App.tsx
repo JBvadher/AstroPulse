@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Account } from "./components/Account";
 import { Admin } from "./components/Admin";
+import { OrbitLoader, Rotator, Starfield, ZodiacWheel, useReveal, useSpotlight } from "./components/Cosmos";
 import { BirthForm } from "./components/BirthForm";
 import { Login } from "./components/Login";
 import { Results } from "./components/Results";
@@ -12,11 +13,14 @@ import { go, useRoute, useSession } from "./lib/hooks";
 export default function App() {
   const route = useRoute();
   const session = useSession();
+  useSpotlight();
 
   return (
+    <>
+    <Starfield />
     <main>
       <nav className="top">
-        <a href="#/" className="brand">Astro Pulse</a>
+        <a href="#/" className="brand"><span className="logo-dot" />Astro Pulse</a>
         <div className="actions">
           {session ? (
             <>
@@ -33,6 +37,7 @@ export default function App() {
       {!["/login", "/account", "/admin"].includes(route) && <Home signedIn={session?.email ?? null} />}
       <footer className="muted">Swiss Ephemeris · sidereal zodiac · Vimshottari · Ashtakavarga. Astrology describes tendencies, not certainties.</footer>
     </main>
+    </>
   );
 }
 
@@ -51,6 +56,8 @@ function Home({ signedIn }: { signedIn: string | null }) {
       if (!lastBirth() && m.charts[0]) pick(chartToInput(m.charts[0]));
     }).catch(() => undefined);
   }, [signedIn]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useReveal(data);
 
   function pick(b: BirthInput) { setInitial(b); setFormKey((k) => k + 1); }
 
@@ -71,15 +78,29 @@ function Home({ signedIn }: { signedIn: string | null }) {
 
   return (
     <>
-      <header>
-        <h1>Astro Pulse</h1>
-        <p>Live sidereal transits measured against your exact birth chart – with an email before every event that matters.</p>
-        {!signedIn && <p className="muted">Been here before? <button className="link" onClick={() => go("/login")}>Log in</button> to use your saved charts.</p>}
+      <header className="hero">
+        <div>
+          <h1>Astro Pulse</h1>
+          <p className="lead">Live sidereal transits measured against your exact birth chart.</p>
+          <p className="sub">An email before every event that matters: <Rotator items={TAGLINES} /></p>
+          <div className="badges">
+            <span className="badge">Swiss Ephemeris precision</span>
+            <span className="badge">Scanned every 6 hours</span>
+            <span className="badge">Dasha-aware alerts</span>
+          </div>
+          {!signedIn && <p className="muted">Been here before? <button className="link" onClick={() => go("/login")}>Log in</button> to use your saved charts.</p>}
+        </div>
+        <div className="hero-art"><ZodiacWheel size={320} /></div>
       </header>
       <BirthForm key={formKey} busy={busy} onSubmit={submit} initial={initial} sessionEmail={signedIn} saved={saved} onPick={pick} />
-      {busy && <p className="muted center">Computing your chart with Swiss Ephemeris…</p>}
+      {busy && <OrbitLoader label="Computing your chart with Swiss Ephemeris…" />}
       {error && <div className="notice warn">{error}</div>}
       {data && <Results data={data} />}
     </>
   );
 }
+
+const TAGLINES = [
+  "Saturn changing signs", "Jupiter over your Moon", "Sade Sati phases", "eclipses on your nodes",
+  "Mars and Saturn stations", "Dasha changes", "your Lagna lord's transits",
+];
