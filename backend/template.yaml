@@ -300,14 +300,14 @@ Resources:
       Handler: handlers.admin.handler
       Environment:
         Variables:
-          WORKER_FUNCTION_NAME: !Ref TransitWorkerFunction
+          WORKER_FUNCTION_NAME: !Sub "${AWS::StackName}-transit-worker"  # by name: a !Ref would create a cycle (API -> admin -> worker -> API)
           MIN_SEVERITY: !Ref MinSeverity
           LLM_PROVIDER: !Ref LlmProvider
       Policies:
         - DynamoDBReadPolicy: { TableName: !Ref UsersTable }
         - DynamoDBCrudPolicy: { TableName: !Ref AlertsTable }
         - DynamoDBCrudPolicy: { TableName: !Ref LogsTable }
-        - LambdaInvokePolicy: { FunctionName: !Ref TransitWorkerFunction }
+        - LambdaInvokePolicy: { FunctionName: !Sub "${AWS::StackName}-transit-worker" }
         - Statement:
             - Effect: Allow
               Action: ses:GetAccount
@@ -324,6 +324,7 @@ Resources:
   TransitWorkerFunction:
     Type: AWS::Serverless::Function
     Properties:
+      FunctionName: !Sub "${AWS::StackName}-transit-worker"
       Handler: handlers.transit_worker.handler
       Timeout: 900
       MemorySize: 1536
