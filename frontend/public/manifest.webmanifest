@@ -1,0 +1,14 @@
+{
+  "name": "Astro Pulse – Vedic transit alerts",
+  "short_name": "Astro Pulse",
+  "description": "Live sidereal transits against your exact birth chart, with an email before every event that matters.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#05040f",
+  "theme_color": "#05040f",
+  "icons": [
+    { "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

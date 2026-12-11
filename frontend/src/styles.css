@@ -227,3 +227,15 @@ tr.click { cursor: pointer; }
 .tl span { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding-bottom: 14px !important; }
 @media (max-width: 760px) { .three, .tl { grid-template-columns: 1fr; } }
+
+/* static, crawlable home content (lives in index.html) */
+.static-seo { position: relative; z-index: 1; max-width: 1080px; margin: 0 auto; padding: 0 18px 60px; }
+body[data-route="private"] .static-seo { display: none; }
+.static-seo h2 { font-size: 24px; }
+.static-seo ol, .static-seo ul { padding-left: 20px; color: #d6d2f0; } .static-seo li { margin: 8px 0; }
+.static-seo .cols { columns: 2 280px; column-gap: 28px; }
+.static-seo a { color: var(--accent2); text-decoration: none; border-bottom: 1px dashed rgba(34, 211, 238, .5); }
+.static-seo details { border-bottom: 1px solid var(--line); padding: 10px 0; }
+.static-seo summary { cursor: pointer; font-weight: 600; } .static-seo details p { color: var(--muted); margin: 8px 0 0; }
+.site-footer { text-align: center; color: var(--dim); font-size: 13px; margin-top: 30px; }
+.site-footer nav { margin-bottom: 8px; } .site-footer nav a { border: 0; }
