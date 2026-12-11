@@ -13,7 +13,8 @@ export function Starfield() {
     const ctx = c.getContext("2d")!;
     let w = 0, h = 0, raf = 0, mx = 0, my = 0, tx = 0, ty = 0, diag = 0;
     const touch = !!window.matchMedia?.("(pointer: coarse)").matches;
-    const dpr = Math.min(touch ? 1 : 1.5, window.devicePixelRatio || 1);
+    // Full device resolution keeps stars pin-sharp on phones; star counts are lower there to compensate.
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     type Star = { x: number; y: number; z: number; r: number; p: number; hue: number; sat: number; bright: boolean };
     type Shooter = { x: number; y: number; vx: number; vy: number; life: number; len: number };
     type Dust = { x: number; y: number; vx: number; vy: number; r: number; hue: number; p: number };
@@ -45,7 +46,7 @@ export function Starfield() {
       core.addColorStop(0, "rgba(255,226,180,.20)"); core.addColorStop(0.4, "rgba(255,170,120,.07)"); core.addColorStop(1, "rgba(0,0,0,0)");
       g.fillStyle = core; g.fillRect(kx - band * 4, ky - band * 4, band * 8, band * 8);
       // Unresolved star clouds: thousands of faint points concentrated on the band
-      const n = Math.round(diag * (touch ? 5 : 9));
+      const n = Math.round(diag * (touch ? 3.5 : 9));
       for (let i = 0; i < n; i++) {
         const t = (Math.random() - 0.5) * diag, off = gauss() * band * (Math.random() < 0.15 ? 3 : 1);
         const [x, y] = at(t, off);
@@ -73,7 +74,7 @@ export function Starfield() {
       builtW = vw;
       w = c.width = Math.round(vw * dpr); h = c.height = Math.round(vh * dpr);
       c.style.width = `${vw}px`; c.style.height = `${vh}px`;
-      const n = Math.min(touch ? 1700 : 4200, Math.round((vw * vh) / (touch ? 700 : 650)));
+      const n = Math.min(touch ? 1400 : 4200, Math.round((vw * vh) / (touch ? 600 : 650)));
       stars = Array.from({ length: n }, () => {
         const z = Math.pow(Math.random(), 2.2) * 0.95 + 0.05;
         return {
@@ -132,7 +133,7 @@ export function Starfield() {
         const x = s.x + mx * 70 * s.z * dpr, y = s.y + my * 70 * s.z * dpr;
         const a = tw * (0.35 + s.z * 0.65);
         ctx.fillStyle = `hsla(${s.hue}, ${s.sat}%, 88%, ${a})`;
-        if (s.r < 1.3 * dpr && !s.bright) { ctx.fillRect(x, y, s.r, s.r); continue; }
+        if (s.r < 1.3 * dpr && !s.bright) { const z = Math.max(1, Math.round(s.r)); ctx.fillRect(Math.round(x), Math.round(y), z, z); continue; }
         ctx.beginPath(); ctx.arc(x, y, s.r, 0, Math.PI * 2); ctx.fill();
         if (s.bright) {
           const L = s.r * (5 + 4 * tw);
@@ -267,18 +268,18 @@ export function useRevealAll() {
     const still = reduced();
     const show = (el: Element, on: boolean) => { const h = el as HTMLElement; if (on) h.dataset.shown = ""; else delete h.dataset.shown; };
     if (!("IntersectionObserver" in window) || still) {
-      const all = () => document.querySelectorAll(".reveal").forEach((e) => show(e, true));
+      const all = () => document.querySelectorAll(".reveal, .anim").forEach((e) => show(e, true));
       all();
       const mo = new MutationObserver(all);
       mo.observe(document.body, { childList: true, subtree: true });
       return () => mo.disconnect();
     }
     const io = new IntersectionObserver((entries) => entries.forEach((en) => show(en.target, en.isIntersecting)), { rootMargin: "0px 0px -6% 0px" });
-    const watch = (root: ParentNode) => root.querySelectorAll(".reveal").forEach((e) => io.observe(e));
+    const watch = (root: ParentNode) => root.querySelectorAll(".reveal, .anim").forEach((e) => io.observe(e));
     watch(document);
     const mo = new MutationObserver((muts) => muts.forEach((m) => m.addedNodes.forEach((n) => {
       if (!(n instanceof HTMLElement)) return;
-      if (n.classList.contains("reveal")) io.observe(n);
+      if (n.classList.contains("reveal") || n.classList.contains("anim")) io.observe(n);
       watch(n);
     })));
     mo.observe(document.body, { childList: true, subtree: true });

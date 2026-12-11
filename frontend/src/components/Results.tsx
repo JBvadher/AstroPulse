@@ -5,6 +5,17 @@ import { Ashtakavarga } from "./Ashtakavarga";
 import { ChartStyle, Kundli, TransitKundli } from "./Kundli";
 import { Nakshatras } from "./Nakshatras";
 import { Numerology } from "./Numerology";
+import { Collapse } from "./Collapse";
+import { LifeArea } from "./LifeArea";
+import { Quote } from "./Quote";
+
+type Tab = "chart" | "numbers" | "career" | "love";
+const TABS: { id: Tab; label: string; icon: string }[] = [
+  { id: "chart", label: "Chart analysis", icon: "🪐" },
+  { id: "numbers", label: "Numerology", icon: "🔢" },
+  { id: "career", label: "Career", icon: "💼" },
+  { id: "love", label: "Love", icon: "💞" },
+];
 
 const fmt = (iso: string, tz: string) =>
   new Date(iso).toLocaleString(undefined, { timeZone: tz, dateStyle: "medium", timeStyle: "short" });
@@ -17,6 +28,8 @@ export function Results({ data, greet = false, actions }: { data: Blueprint; gre
   const hello = useMemo(() => welcome(data), [data]);
   const notes = useMemo(() => insights(data), [data]);
   const guide = useMemo(() => periodGuide(data), [data]);
+  const [tab, setTab] = useState<Tab>("chart");
+  const pick = (t: Tab) => { setTab(t); document.querySelector(".tabs")?.scrollIntoView({ behavior: "smooth", block: "start" }); };
   const take = (i: number) => notes[i] && <InsightCard key={i} n={notes[i]} />;
   return (
     <div className="results">
@@ -34,6 +47,17 @@ export function Results({ data, greet = false, actions }: { data: Blueprint; gre
 
       {actions}
 
+      <div className="tabs" role="tablist">
+        {TABS.map((t) => (
+          <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? "on" : ""} onClick={() => pick(t.id)}>
+            <span aria-hidden="true">{t.icon}</span> {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "numbers" && <Numerology date={natal.birth.local_iso.slice(0, 10)} name={natal.name} />}
+      {(tab === "career" || tab === "love") && <LifeArea key={tab} data={data} kind={tab} />}
+      {tab === "chart" && <>
       <div className={`card reveal period ${guide.tone}`}>
         <span className="eyebrow">Your current period</span>
         <h3>{guide.headline}</h3>
@@ -65,6 +89,7 @@ export function Results({ data, greet = false, actions }: { data: Blueprint; gre
         <h2>Natal Blueprint{natal.name ? ` – ${natal.name}` : ""}</h2>
         <p className="muted">{natal.birth.local_iso} · {tz} · {natal.birth.place} · {natal.ayanamsa} {natal.ayanamsa_value.toFixed(4)}°</p>
         <p><b>Lagna</b> {natal.lagna.formatted} ({natal.lagna.nakshatra.name} {natal.lagna.nakshatra.pada}), lord {natal.lagna.lord}</p>
+        <Collapse label="planet table" summary={`${Object.keys(natal.planets).length} grahas with D9 and D10`}>
         <div className="scroll">
           <table>
             <thead><tr><th>Graha</th><th>Position</th><th>Nakshatra</th><th>H</th><th>Dignity</th><th>D9</th><th>D10</th><th>Function</th></tr></thead>
@@ -81,6 +106,7 @@ export function Results({ data, greet = false, actions }: { data: Blueprint; gre
             </tbody>
           </table>
         </div>
+        </Collapse>
       </div>
 
       <Nakshatras natal={natal} />
@@ -89,6 +115,7 @@ export function Results({ data, greet = false, actions }: { data: Blueprint; gre
 
       <div className="card reveal">
         <h3>Live transits on your chart</h3>
+        <Collapse label="transit table" summary="where every planet is now, from your Lagna and Moon">
         <div className="scroll">
           <table>
             <thead><tr><th>Graha</th><th>Now</th><th>Nakshatra</th><th>From Lagna</th><th>From Moon</th><th>SAV</th><th>BAV</th><th>Gochara</th></tr></thead>
@@ -100,10 +127,11 @@ export function Results({ data, greet = false, actions }: { data: Blueprint; gre
             </tbody>
           </table>
         </div>
+        </Collapse>
       </div>
 
       {take(3)}
-      <Ashtakavarga natal={natal} />
+      <Ashtakavarga natal={natal} transits={transits.planets} />
       <div className="insight-pair">{take(4)}{take(5)}</div>
 
       <div className="card reveal">
@@ -125,8 +153,13 @@ export function Results({ data, greet = false, actions }: { data: Blueprint; gre
         {upcoming.length > 3 && <p className="muted">{upcoming.length - 3} more events follow in the next 45 days. Track this chart and each one arrives by email before it happens.</p>}
       </div>
 
-      <Numerology date={natal.birth.local_iso.slice(0, 10)} name={natal.name} />
       {notes.length > 6 && <div className="insight-pair">{notes.slice(6).map((n, i) => <InsightCard key={i} n={n} />)}</div>}
+      </>}
+
+      <div className="tab-next">
+        {TABS.filter((t) => t.id !== tab).map((t) => <button key={t.id} className="ghost" onClick={() => pick(t.id)}>{t.icon} See {t.label.toLowerCase()}</button>)}
+      </div>
+      <Quote />
     </div>
   );
 }

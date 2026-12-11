@@ -1,13 +1,12 @@
-import { useState } from "react";
 import { Natal } from "../lib/api";
 import { NAKSHATRA } from "../lib/insights";
+import { Collapse } from "./Collapse";
 import { GANA_TEXT, nakDetail, padaAim } from "../lib/nakshatra";
 
 const dm = (deg: number) => `${Math.floor(deg)}°${String(Math.floor((deg % 1) * 60)).padStart(2, "0")}′`;
 
 /** Nakshatra deep dive: Janma nakshatra in full, then every point down to KP sub and sub-sub lord. */
 export function Nakshatras({ natal }: { natal: Natal }) {
-  const [all, setAll] = useState(false);
   const rows = [
     { key: "Lagna", lon: natal.lagna.longitude, d9: natal.lagna.d9_sign_index },
     ...Object.entries(natal.planets).map(([p, v]) => ({ key: p, lon: v.longitude, d9: v.d9_sign_index })),
@@ -24,7 +23,7 @@ export function Nakshatras({ natal }: { natal: Natal }) {
         </div>
       </div>
       <div className="janma">
-        <div className="janma-orb"><b>{m.index + 1}</b><small>of 27</small></div>
+        <div className="janma-orb" title="Position in the zodiac, not a score"><small>Nakshatra</small><b>#{m.index + 1}</b><small>of 27</small></div>
         <div className="janma-body">
           <span className="eyebrow">Janma nakshatra (your Moon)</span>
           <h4>{m.name} <span>pada {m.pada}</span></h4>
@@ -36,11 +35,11 @@ export function Nakshatras({ natal }: { natal: Natal }) {
             <span>Nature <b>{m.info.nature}</b></span>
             <span>Pada aim <b>{aim.aim}</b> ({aim.text})</span>
           </div>
+          <p className="nak-note">#{m.index + 1} of 27 is simply where {m.name} sits in the sequence of 27 nakshatras, counted from Ashwini (#1) to Revati (#27). It is a position, not a score: no nakshatra is good or bad, each has its own gifts.</p>
           <p className="muted">Your life story is told in Dashas starting from {m.lord}, the lord of {m.name}. Within it, {m.sub} (sub lord) fine-tunes how the Moon delivers, and {m.subSub} adds the last layer of detail.</p>
         </div>
       </div>
-      <button className="link" onClick={() => setAll(!all)}>{all ? "Hide the other points" : "Show every planet and the Lagna"}</button>
-      {all && (
+      <Collapse label="every planet and the Lagna" summary="nakshatra, pada and KP lords">
         <div className="scroll">
           <table className="nak-table">
             <thead><tr><th>Point</th><th>Nakshatra</th><th>Pada</th><th>Travelled</th><th>Star lord</th><th>Sub lord</th><th>Sub-sub</th><th>Deity</th><th>Gana</th></tr></thead>
@@ -56,7 +55,7 @@ export function Nakshatras({ natal }: { natal: Natal }) {
           </table>
           <p className="muted">In KP astrology the sub lord decides whether a planet's promise is fulfilled; the star lord shows where its results come from.</p>
         </div>
-      )}
+      </Collapse>
     </div>
   );
 }
