@@ -108,6 +108,20 @@ def require_session(event: dict):
     return s, None
 
 
+def activate_pending(email: str) -> int:
+    """Entering a login code proves the address, which is exactly what the confirmation link checks."""
+    from boto3.dynamodb.conditions import Key
+    users = common.users_table()
+    n = 0
+    for c in users.query(IndexName="EmailIndex", KeyConditionExpression=Key("email").eq(email))["Items"]:
+        if c.get("status") == "pending":
+            users.update_item(Key={"user_id": c["user_id"]}, UpdateExpression="SET #s = :s, confirmed_at = :t",
+                              ExpressionAttributeNames={"#s": "status"},
+                              ExpressionAttributeValues={":s": "active", ":t": common.now_utc().isoformat()})
+            n += 1
+    return n
+
+
 # --- handlers ----------------------------------------------------------------------
 
 def handler(event, _context):
@@ -144,7 +158,8 @@ def handler(event, _context):
             activity.audit("login_failed", email, ip=ip)
             return common.response(400, {"error": "That code is wrong or expired."})
         token = create_session(email, ip)
-        activity.audit("login", email, ip=ip)
+        activated = activate_pending(email)
+        activity.audit("login", email, ip=ip, activated_charts=activated or None)
         return common.response(200, {"token": token, "email": email, "is_admin": is_admin(email)})
 
     return common.response(404, {"error": "Not found"})

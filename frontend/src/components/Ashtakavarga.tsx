@@ -1,30 +1,70 @@
 import { Natal } from "../lib/api";
+import { HOUSE, ord } from "../lib/insights";
 
 const SIGNS = ["Ar", "Ta", "Ge", "Cn", "Le", "Vi", "Li", "Sc", "Sg", "Cp", "Aq", "Pi"];
+const FULL = ["Aries", "Taurus", "Gemini", "Cancer", "Leo", "Virgo", "Libra", "Scorpio", "Sagittarius", "Capricorn", "Aquarius", "Pisces"];
 
-function heat(v: number, max: number) {
-  const t = Math.min(1, v / max);
-  return `hsla(${Math.round(t * 140)}, 75%, ${22 + t * 18}%, .85)`;
+/** 0–8 bindus on one violet → rose → gold ramp, so strength reads at a glance without traffic-light noise. */
+const RAMP = ["#15122c", "#1c1940", "#252058", "#2f2878", "#3e3599", "#6b4bb8", "#a95fae", "#de8a7e", "#ffcf6b"];
+function tile(v: number) {
+  const i = Math.max(0, Math.min(8, v));
+  return { background: RAMP[i], color: i >= 7 ? "#1a1030" : i <= 1 ? "#8f89bf" : "#fff", boxShadow: i >= 6 ? `0 0 16px -6px ${RAMP[i]}` : undefined };
 }
+const band = (v: number) => (v >= 28 ? "good" : v >= 25 ? "mid" : "low");
 
 export function Ashtakavarga({ natal }: { natal: Natal }) {
   const { bav, sav, sav_total } = natal.ashtakavarga;
   const order = Array.from({ length: 12 }, (_, i) => (natal.lagna.sign_index + i) % 12);
+  const max = Math.max(...sav);
+  const best = order.reduce((b, s) => (sav[s] > sav[b] ? s : b), order[0]);
+  const bestHouse = order.indexOf(best) + 1;
   return (
-    <div className="card reveal">
-      <h3>Ashtakavarga (SAV total {sav_total})</h3>
-      <div className="scroll">
-        <table className="grid">
-          <thead><tr><th></th>{order.map((s, i) => <th key={s}>{SIGNS[s]}<br /><small>H{i + 1}</small></th>)}</tr></thead>
-          <tbody>
-            {Object.entries(bav).map(([p, row]) => (
-              <tr key={p}><th>{p}</th>{order.map((s) => <td key={s} style={{ background: heat(row[s], 8) }}>{row[s]}</td>)}</tr>
-            ))}
-            <tr className="sav"><th>SAV</th>{order.map((s) => <td key={s} style={{ background: heat(sav[s] - 18, 18) }}>{sav[s]}</td>)}</tr>
-          </tbody>
-        </table>
+    <div className="card reveal akv">
+      <div className="toolbar">
+        <div>
+          <h3>Ashtakavarga</h3>
+          <p className="muted">The 8-fold strength map: how much support each house gets when planets pass through it.</p>
+        </div>
+        <div className="sav-total" title="Sarvashtakavarga total is always 337">
+          <b>{sav_total}</b><span>SAV total</span>
+        </div>
       </div>
-      <p className="muted">Houses with SAV ≥ 28 tend to deliver during transits; below 25 they strain.</p>
+
+      <h4 className="akv-h">Sarvashtakavarga by house</h4>
+      <div className="sav-strip">
+        {order.map((s, i) => (
+          <div key={s} className={`sav-col ${band(sav[s])}`} title={`${ord(i + 1)} house · ${FULL[s]} · ${sav[s]} bindus: ${HOUSE[i + 1]}`}>
+            <span className="v">{sav[s]}</span>
+            <div className="sbar"><i style={{ height: `${Math.round((sav[s] / max) * 100)}%`, animationDelay: `${i * 50}ms` }} /></div>
+            <span className="h">H{i + 1}</span><span className="s">{SIGNS[s]}</span>
+          </div>
+        ))}
+      </div>
+      <div className="legend">
+        <span><i className="good" />28+ supportive</span><span><i className="mid" />25–27 steady</span><span><i className="low" />under 25 needs care</span>
+        <span className="muted">Strongest: {ord(bestHouse)} house ({FULL[best]}) with {sav[best]}</span>
+      </div>
+
+      <h4 className="akv-h">Bhinnashtakavarga (each planet's bindus)</h4>
+      <div className="scroll">
+        <div className="bav" style={{ gridTemplateColumns: `78px repeat(12, minmax(34px, 1fr))` }}>
+          <span />
+          {order.map((s, i) => <span key={s} className="bh">{SIGNS[s]}<small>H{i + 1}</small></span>)}
+          {Object.entries(bav).map(([p, row]) => (
+            <Row key={p} p={p} cells={order.map((s) => row[s])} />
+          ))}
+        </div>
+      </div>
+      <p className="muted">A planet scores best when it transits a sign where it holds 4 or more of its own bindus.</p>
     </div>
+  );
+}
+
+function Row({ p, cells }: { p: string; cells: number[] }) {
+  return (
+    <>
+      <span className="bp">{p}</span>
+      {cells.map((v, i) => <span key={i} className="bt" style={tile(v)}>{v}</span>)}
+    </>
   );
 }

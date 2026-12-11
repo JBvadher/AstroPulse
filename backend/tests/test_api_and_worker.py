@@ -299,3 +299,11 @@ def test_failed_email_is_logged(aws, monkeypatch):
     aws["register"].handler(api_event(BIRTH), None)
     rows = [e for e in aws["activity"].logs_table().scan()["Items"] if e["pk"].startswith("email#")]
     assert rows[0]["status"] == "failed" and "Throttling" in rows[0]["error"]
+
+
+def test_login_confirms_pending_charts(aws):
+    uid = json.loads(aws["register"].handler(api_event(BIRTH), None)["body"])["user_id"]
+    assert aws["common"].users_table().get_item(Key={"user_id": uid})["Item"]["status"] == "pending"
+    login(aws, "asha@example.com")
+    item = aws["common"].users_table().get_item(Key={"user_id": uid})["Item"]
+    assert item["status"] == "active" and item["confirmed_at"]

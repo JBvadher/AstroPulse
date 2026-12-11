@@ -45,8 +45,9 @@ export function BirthForm({ busy, onSubmit, initial, sessionEmail, saved = [], o
   });
 
   return (
-    <form className="card form reveal in" onSubmit={(e) => { e.preventDefault(); onSubmit(input(), "register"); }}>
-      <h2>Your birth details</h2>
+    <form className="form birth-form" onSubmit={(e) => { e.preventDefault(); onSubmit(input(), "register"); }}>
+      <h2>Let's read your sky</h2>
+      <p className="muted">The exact time and place you were born decide your Lagna and every house. A few minutes off can shift them, so use your birth certificate time if you can.</p>
       {saved.length > 0 && onPick && (
         <div className="chips">
           <span className="muted">Your saved charts:</span>

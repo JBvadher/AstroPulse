@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Blueprint, ChartSummary, Me, chartToInput, deleteChart, getMe, getMyChart, logout, rememberBirth,
   setSession, getSession, startEmailChange, updateChart, verifyEmailChange,
 } from "../lib/api";
 import { go } from "../lib/hooks";
+import { useReveal } from "./Cosmos";
 import { Results } from "./Results";
 
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "never");
@@ -18,8 +19,22 @@ export function Account() {
   const [view, setView] = useState<Blueprint | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
 
-  const load = () => getMe().then(setMe).catch((e) => setErr(e.message));
+  const [opening, setOpening] = useState<string | null>(null);
+  const viewRef = useRef<HTMLDivElement>(null);
+
+  // Logging in with an emailed code already proves the address, so any chart still waiting for the
+  // old confirmation link is switched on here (the backend does this too from now on).
+  const load = () => getMe().then(async (m) => {
+    const pending = m.charts.filter((c) => c.status === "pending");
+    if (pending.length) {
+      const fixed = await Promise.all(pending.map((c) => updateChart(c.user_id, { status: "active" }).then((r) => r.chart).catch(() => c)));
+      m = { ...m, charts: m.charts.map((c) => fixed.find((f) => f.user_id === c.user_id) ?? c) };
+    }
+    setMe(m);
+  }).catch((e) => setErr(e.message));
   useEffect(() => { load(); }, []);
+  useReveal(view);
+  useEffect(() => { if (view) viewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [view]);
 
   if (err) return <div className="notice warn">{err} <button className="link" onClick={() => go("/login")}>Log in</button></div>;
   if (!me) return <p className="muted center">Loading your account…</p>;
@@ -62,7 +77,10 @@ export function Account() {
               <div className="muted">Alerts sent: {c.alerts_sent ?? 0} · last: {when(c.last_alert_at)} · threshold: {c.min_severity ?? 5}/10</div>
             </div>
             <div className="actions">
-              <button className="secondary" onClick={() => getMyChart(c.user_id).then(setView).catch(alertErr)}>Open</button>
+              <button className="secondary" disabled={opening === c.user_id} onClick={() => {
+                setOpening(c.user_id);
+                getMyChart(c.user_id).then(setView).catch(alertErr).finally(() => setOpening(null));
+              }}>{opening === c.user_id ? "Opening…" : "Open"}</button>
               <button className="secondary" onClick={() => { rememberBirth(chartToInput(c)); go("/"); }}>Use in form</button>
               {c.status === "active" && <button className="secondary" onClick={() => patch(c, { status: "paused" })}>Pause</button>}
               {["paused", "pending", "unsubscribed"].includes(c.status) && <button className="secondary" onClick={() => patch(c, { status: "active" })}>Turn alerts on</button>}
@@ -76,7 +94,7 @@ export function Account() {
           </div>
         ))}
       </div>
-      {view && <Results data={view} />}
+      {view && <div ref={viewRef} className="opened"><Results data={view} /></div>}
     </div>
   );
 }
