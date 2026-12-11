@@ -11,8 +11,9 @@ export function Starfield() {
   useEffect(() => {
     const c = ref.current!;
     const ctx = c.getContext("2d")!;
-    let w = 0, h = 0, raf = 0, mx = 0, my = 0, diag = 0;
-    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    let w = 0, h = 0, raf = 0, mx = 0, my = 0, tx = 0, ty = 0, diag = 0;
+    const touch = !!window.matchMedia?.("(pointer: coarse)").matches;
+    const dpr = Math.min(touch ? 1 : 1.5, window.devicePixelRatio || 1);
     type Star = { x: number; y: number; z: number; r: number; p: number; hue: number; sat: number; bright: boolean };
     type Shooter = { x: number; y: number; vx: number; vy: number; life: number; len: number };
     type Dust = { x: number; y: number; vx: number; vy: number; r: number; hue: number; p: number };
@@ -44,7 +45,7 @@ export function Starfield() {
       core.addColorStop(0, "rgba(255,226,180,.20)"); core.addColorStop(0.4, "rgba(255,170,120,.07)"); core.addColorStop(1, "rgba(0,0,0,0)");
       g.fillStyle = core; g.fillRect(kx - band * 4, ky - band * 4, band * 8, band * 8);
       // Unresolved star clouds: thousands of faint points concentrated on the band
-      const n = Math.round(diag * 9);
+      const n = Math.round(diag * (touch ? 5 : 9));
       for (let i = 0; i < n; i++) {
         const t = (Math.random() - 0.5) * diag, off = gauss() * band * (Math.random() < 0.15 ? 3 : 1);
         const [x, y] = at(t, off);
@@ -63,10 +64,16 @@ export function Starfield() {
         g.fillStyle = grd; g.fillRect(x - r, y - r, r * 2, r * 2);
       }
     };
+    // Phones resize the viewport whenever the address bar shows or hides. Size the canvas to the
+    // largest height up front and only rebuild when the width really changes, so the sky never jumps.
+    let builtW = 0;
     const resize = () => {
-      w = c.width = Math.round(innerWidth * dpr); h = c.height = Math.round(innerHeight * dpr);
-      c.style.width = `${innerWidth}px`; c.style.height = `${innerHeight}px`;
-      const n = Math.min(4200, Math.round((innerWidth * innerHeight) / 650));
+      const vw = innerWidth, vh = touch ? Math.max(innerHeight, screen.height || 0) : innerHeight;
+      if (touch && Math.abs(vw - builtW) < 2 && stars.length) return;
+      builtW = vw;
+      w = c.width = Math.round(vw * dpr); h = c.height = Math.round(vh * dpr);
+      c.style.width = `${vw}px`; c.style.height = `${vh}px`;
+      const n = Math.min(touch ? 1700 : 4200, Math.round((vw * vh) / (touch ? 700 : 650)));
       stars = Array.from({ length: n }, () => {
         const z = Math.pow(Math.random(), 2.2) * 0.95 + 0.05;
         return {
@@ -75,22 +82,36 @@ export function Starfield() {
           bright: Math.random() < 0.012,
         };
       });
-      dust = Array.from({ length: 26 }, () => ({
+      dust = Array.from({ length: touch ? 12 : 26 }, () => ({
         x: Math.random() * w, y: Math.random() * h, vx: (Math.random() - 0.5) * 0.18 * dpr, vy: (Math.random() - 0.5) * 0.12 * dpr,
         r: (30 + Math.random() * 90) * dpr, hue: [265, 200, 320][Math.floor(Math.random() * 3)], p: Math.random() * 6,
       }));
       paintGalaxy();
     };
-    const move = (e: PointerEvent) => { mx = e.clientX / innerWidth - 0.5; my = e.clientY / innerHeight - 0.5; };
+    const move = (e: PointerEvent) => { if (e.pointerType === "mouse") { tx = e.clientX / innerWidth - 0.5; ty = e.clientY / innerHeight - 0.5; } };
+    // Phones: the sky leans with the device (gyroscope), like looking through a window.
+    const tilt = (e: DeviceOrientationEvent) => {
+      if (e.gamma == null || e.beta == null) return;
+      tx = Math.max(-1, Math.min(1, e.gamma / 35)) * 0.6;
+      ty = Math.max(-1, Math.min(1, (e.beta - 45) / 35)) * 0.6;
+    };
+    const askMotion = () => {
+      const D = window.DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> };
+      D?.requestPermission?.().catch(() => undefined);
+      removeEventListener("touchend", askMotion);
+    };
+    if (touch) { addEventListener("deviceorientation", tilt); addEventListener("touchend", askMotion); }
     const still = reduced();
     let t = 0;
     const frame = () => {
       t += 1;
+      mx += (tx - mx) * 0.06; my += (ty - my) * 0.06;
       ctx.clearRect(0, 0, w, h);
       if (galaxy) {
         ctx.save();
-        ctx.translate(w / 2 + mx * 12 * dpr, h / 2 + my * 12 * dpr);
-        ctx.rotate(still ? 0 : t * 0.00003);
+        ctx.translate(w / 2 + mx * 36 * dpr, h / 2 + my * 36 * dpr);
+        ctx.rotate(still ? 0 : t * 0.00011);
+        if (!still) { const k = 1.04 + 0.04 * Math.sin(t * 0.002); ctx.scale(k, k); }
         ctx.globalAlpha = 0.95;
         ctx.drawImage(galaxy, -diag / 2, -diag / 2);
         ctx.restore();
@@ -106,9 +127,9 @@ export function Starfield() {
       }
       ctx.globalCompositeOperation = "source-over";
       for (const s of stars) {
-        if (!still) { s.x -= s.z * 0.05 * dpr; if (s.x < 0) s.x = w; }
+        if (!still) { s.x -= s.z * 0.14 * dpr; s.y += s.z * 0.03 * dpr; if (s.x < 0) s.x = w; if (s.y > h) s.y = 0; }
         const tw = still ? 0.8 : 0.5 + 0.5 * Math.sin(t * 0.03 * (0.3 + s.z) + s.p);
-        const x = s.x + mx * 40 * s.z * dpr, y = s.y + my * 40 * s.z * dpr;
+        const x = s.x + mx * 70 * s.z * dpr, y = s.y + my * 70 * s.z * dpr;
         const a = tw * (0.35 + s.z * 0.65);
         ctx.fillStyle = `hsla(${s.hue}, ${s.sat}%, 88%, ${a})`;
         if (s.r < 1.3 * dpr && !s.bright) { ctx.fillRect(x, y, s.r, s.r); continue; }
@@ -146,7 +167,10 @@ export function Starfield() {
     addEventListener("resize", onResize); addEventListener("pointermove", move);
     const vis = () => { cancelAnimationFrame(raf); if (!document.hidden && !still) raf = requestAnimationFrame(frame); };
     document.addEventListener("visibilitychange", vis);
-    return () => { cancelAnimationFrame(raf); clearTimeout(rt); removeEventListener("resize", onResize); removeEventListener("pointermove", move); document.removeEventListener("visibilitychange", vis); };
+    return () => {
+      cancelAnimationFrame(raf); clearTimeout(rt); removeEventListener("resize", onResize); removeEventListener("pointermove", move);
+      removeEventListener("deviceorientation", tilt); removeEventListener("touchend", askMotion); document.removeEventListener("visibilitychange", vis);
+    };
   }, []);
   return (
     <div className="cosmos" aria-hidden="true">
@@ -233,17 +257,33 @@ export function Rotator({ items }: { items: string[] }) {
   return <span className="rotator"><span ref={ref} /><i className="caret" /></span>;
 }
 
-/** Adds .in to elements with .reveal as they scroll into view (staggered fade-up). */
-export function useReveal(dep: unknown) {
+/**
+ * Plays the fade-up on every `.reveal` element each time it scrolls into view, in either direction.
+ * State lives in a data attribute (not a class) so React re-renders never wipe it. New elements are
+ * picked up automatically through a MutationObserver.
+ */
+export function useRevealAll() {
   useEffect(() => {
-    const els = Array.from(document.querySelectorAll<HTMLElement>(".reveal:not(.in)"));
-    if (!("IntersectionObserver" in window) || reduced()) { els.forEach((e) => e.classList.add("in")); return; }
-    const io = new IntersectionObserver((entries) => entries.forEach((en) => {
-      if (en.isIntersecting) { en.target.classList.add("in"); io.unobserve(en.target); }
-    }), { rootMargin: "0px 0px -6% 0px" });
-    els.forEach((e, i) => { e.style.transitionDelay = `${Math.min(i, 6) * 60}ms`; io.observe(e); });
-    return () => io.disconnect();
-  }, [dep]);
+    const still = reduced();
+    const show = (el: Element, on: boolean) => { const h = el as HTMLElement; if (on) h.dataset.shown = ""; else delete h.dataset.shown; };
+    if (!("IntersectionObserver" in window) || still) {
+      const all = () => document.querySelectorAll(".reveal").forEach((e) => show(e, true));
+      all();
+      const mo = new MutationObserver(all);
+      mo.observe(document.body, { childList: true, subtree: true });
+      return () => mo.disconnect();
+    }
+    const io = new IntersectionObserver((entries) => entries.forEach((en) => show(en.target, en.isIntersecting)), { rootMargin: "0px 0px -6% 0px" });
+    const watch = (root: ParentNode) => root.querySelectorAll(".reveal").forEach((e) => io.observe(e));
+    watch(document);
+    const mo = new MutationObserver((muts) => muts.forEach((m) => m.addedNodes.forEach((n) => {
+      if (!(n instanceof HTMLElement)) return;
+      if (n.classList.contains("reveal")) io.observe(n);
+      watch(n);
+    })));
+    mo.observe(document.body, { childList: true, subtree: true });
+    return () => { io.disconnect(); mo.disconnect(); };
+  }, []);
 }
 
 /** Pointer-following glow on cards and buttons (sets --mx/--my). */

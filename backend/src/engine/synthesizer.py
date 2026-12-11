@@ -154,8 +154,10 @@ def deterministic_report(event: Event, natal: dict) -> dict:
     # 2. mechanics
     mech = [event.summary]
     if fn:
-        mech.append(f"For your {natal['lagna']['sign']} Lagna, {event.planet} rules house(s) {fn['houses_owned']} "
-                    f"({', '.join(HOUSE_THEMES[h].split(',')[0] for h in fn['houses_owned'])}) and acts as a {fn['nature']}"
+        owned = fn["houses_owned"]
+        houses_txt = " and ".join(f"{ordinal(h)} ({HOUSE_THEMES[h].split(',')[0]})" for h in owned)
+        mech.append(f"For your {natal['lagna']['sign']} Lagna, {event.planet} rules your {houses_txt} "
+                    f"house{'s' if len(owned) > 1 else ''}, so it acts as a {fn['nature'].lower()} planet for you"
                     f"{' (' + ', '.join(fn['tags']) + ')' if fn.get('tags') else ''}.")
     elif event.planet in (RAHU, KETU):
         disp = ctx.get("sign_lord")
@@ -164,14 +166,18 @@ def deterministic_report(event: Event, natal: dict) -> dict:
                         f"({fn_all.get(disp, {}).get('nature', 'n/a')} for your chart).")
     if ctx.get("sign"):
         d = sign_dignity(event.planet, SIGNS.index(ctx["sign"]))
-        mech.append(f"In {ctx['sign']} transiting {event.planet} is {d}.")
+        dtxt = {"friend": "in a friendly sign", "enemy": "in an enemy sign", "neutral": "in a neutral sign",
+                "own": "in its own sign", "exalted": "exalted", "debilitated": "debilitated",
+                "moolatrikona": "in its Moolatrikona sign", "great friend": "in a very friendly sign",
+                "great enemy": "in a hostile sign"}.get(str(d).lower(), str(d))
+        mech.append(f"Transiting {ctx['sign']}, {event.planet} is {dtxt}.")
     tgt = event.details.get("natal_target")
     if tgt and tgt in natal["planets"]:
         np_ = natal["planets"][tgt]
         tfn = fn_all.get(tgt, {})
         mech.append(f"Natal {tgt} sits at {np_['formatted']} in your {ordinal(np_['house'])} house ({np_['dignity']}; "
                     f"D9 {np_['d9_sign']}{', Vargottama' if np_['vargottama'] else ''}; D10 {np_['d10_sign']})"
-                    f"{', ruling ' + str(tfn['houses_owned']) + ' as a ' + tfn['nature'] if tfn else ''}.")
+                    f"{', ruling your ' + ' and '.join(ordinal(h) for h in tfn['houses_owned']) + ' as a ' + tfn['nature'].lower() + ' planet' if tfn and tfn.get('houses_owned') else ''}.")
     if "bav" in ctx:
         k = ctx.get("kakshya") or {}
         mech.append(f"Ashtakavarga: SAV {ctx['sav']}, {event.planet}'s BAV {ctx['bav']}/8; current Kakshya lord "

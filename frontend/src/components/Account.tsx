@@ -4,7 +4,6 @@ import {
   setSession, getSession, startEmailChange, updateChart, verifyEmailChange,
 } from "../lib/api";
 import { go } from "../lib/hooks";
-import { useReveal } from "./Cosmos";
 import { Results } from "./Results";
 
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "never");
@@ -33,7 +32,6 @@ export function Account() {
     setMe(m);
   }).catch((e) => setErr(e.message));
   useEffect(() => { load(); }, []);
-  useReveal(view);
   useEffect(() => { if (view) viewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [view]);
 
   if (err) return <div className="notice warn">{err} <button className="link" onClick={() => go("/login")}>Log in</button></div>;

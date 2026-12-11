@@ -35,7 +35,7 @@ export function Ashtakavarga({ natal }: { natal: Natal }) {
         {order.map((s, i) => (
           <div key={s} className={`sav-col ${band(sav[s])}`} title={`${ord(i + 1)} house · ${FULL[s]} · ${sav[s]} bindus: ${HOUSE[i + 1]}`}>
             <span className="v">{sav[s]}</span>
-            <div className="sbar"><i style={{ height: `${Math.round((sav[s] / max) * 100)}%`, animationDelay: `${i * 50}ms` }} /></div>
+            <div className="sbar"><i style={{ height: `${Math.round((sav[s] / max) * 100)}%`, animationDelay: `${150 + i * 60}ms` }} /></div>
             <span className="h">H{i + 1}</span><span className="s">{SIGNS[s]}</span>
           </div>
         ))}
@@ -51,7 +51,7 @@ export function Ashtakavarga({ natal }: { natal: Natal }) {
           <span />
           {order.map((s, i) => <span key={s} className="bh">{SIGNS[s]}<small>H{i + 1}</small></span>)}
           {Object.entries(bav).map(([p, row]) => (
-            <Row key={p} p={p} cells={order.map((s) => row[s])} />
+            <Row key={p} p={p} r={Object.keys(bav).indexOf(p)} cells={order.map((s) => row[s])} />
           ))}
         </div>
       </div>
@@ -60,11 +60,11 @@ export function Ashtakavarga({ natal }: { natal: Natal }) {
   );
 }
 
-function Row({ p, cells }: { p: string; cells: number[] }) {
+function Row({ p, r, cells }: { p: string; r: number; cells: number[] }) {
   return (
     <>
       <span className="bp">{p}</span>
-      {cells.map((v, i) => <span key={i} className="bt" style={tile(v)}>{v}</span>)}
+      {cells.map((v, i) => <span key={i} className="bt" style={{ ...tile(v), animationDelay: `${(r + i) * 35}ms` }}>{v}</span>)}
     </>
   );
 }

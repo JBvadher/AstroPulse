@@ -3,7 +3,7 @@ import { BirthInput, ChartSummary, Place, chartToInput, searchPlaces } from "../
 
 interface Props {
   busy: boolean;
-  onSubmit: (input: BirthInput, mode: "preview" | "register") => void;
+  onSubmit: (input: BirthInput) => void;
   initial?: BirthInput | null;
   sessionEmail?: string | null;
   saved?: ChartSummary[];
@@ -15,7 +15,6 @@ const placeFrom = (b?: BirthInput | null): Place | null =>
 
 export function BirthForm({ busy, onSubmit, initial, sessionEmail, saved = [], onPick }: Props) {
   const [name, setName] = useState(initial?.name ?? "");
-  const [email, setEmail] = useState(sessionEmail ?? "");
   const [date, setDate] = useState(initial?.date ?? "");
   const [time, setTime] = useState(initial?.time ?? "");
   const [placeQuery, setPlaceQuery] = useState(initial?.place ?? "");
@@ -39,13 +38,13 @@ export function BirthForm({ busy, onSubmit, initial, sessionEmail, saved = [], o
   }, [placeQuery, place]);
 
   const input = (): BirthInput => ({
-    name, email: sessionEmail ?? email, date, time: time.length === 5 ? `${time}:00` : time, ayanamsa,
+    name, ...(sessionEmail ? { email: sessionEmail } : {}), date, time: time.length === 5 ? `${time}:00` : time, ayanamsa,
     place: place?.label ?? placeQuery,
     ...(place ? { latitude: place.lat, longitude: place.lon } : {}),
   });
 
   return (
-    <form className="form birth-form" onSubmit={(e) => { e.preventDefault(); onSubmit(input(), "register"); }}>
+    <form className="form birth-form" onSubmit={(e) => { e.preventDefault(); onSubmit(input()); }}>
       <h2>Let's read your sky</h2>
       <p className="muted">The exact time and place you were born decide your Lagna and every house. A few minutes off can shift them, so use your birth certificate time if you can.</p>
       {saved.length > 0 && onPick && (
@@ -84,17 +83,10 @@ export function BirthForm({ busy, onSubmit, initial, sessionEmail, saved = [], o
           <option value="krishnamurti">Krishnamurti (KP)</option>
         </select>
       </label>
-      {sessionEmail ? (
-        <p className="muted">Alerts go to <b>{sessionEmail}</b> (you're signed in, so no confirmation email is needed). Change it under My account.</p>
-      ) : (
-        <label>Email for transit alerts<input type="email" name="email" autoComplete="email" value={email}
-          onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></label>
-      )}
       <div className="actions">
-        <button type="button" className="secondary" disabled={busy || !date || !time || !placeQuery}
-          onClick={() => onSubmit(input(), "preview")}>Preview my chart</button>
-        <button type="submit" disabled={busy || !(email || sessionEmail)}>{sessionEmail ? "Save & track this chart" : "Start tracking & email me"}</button>
+        <button type="submit" className="reveal-btn" disabled={busy || !date || !time || !placeQuery}>✦ Reveal my chart</button>
       </div>
+      <p className="muted small-print">Free and private. You can save the chart and turn on email alerts once you've seen it.</p>
     </form>
   );
 }
