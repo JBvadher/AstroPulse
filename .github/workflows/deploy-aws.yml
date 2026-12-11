@@ -1,0 +1,38 @@
+name: Deploy backend to AWS (SAM)
+
+# Manual by default. Requires an IAM role trusted for GitHub OIDC; see README "Optional: deploy from GitHub Actions".
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: backend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: aws-actions/setup-sam@v2
+        with: { use-installer: true }
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-south-1
+      - run: sam build --use-container
+      - name: sam deploy
+        env:
+          SENDER_EMAIL: ${{ vars.SENDER_EMAIL }}
+          ALLOWED_ORIGIN: ${{ vars.ALLOWED_ORIGIN || 'https://jbvadher.github.io' }}
+          LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'none' }}
+          ANTHROPIC_SECRET_ARN: ${{ vars.ANTHROPIC_SECRET_ARN }}
+          MIN_SEVERITY: ${{ vars.MIN_SEVERITY || '5' }}
+        run: |
+          overrides="SenderEmail=$SENDER_EMAIL AllowedOrigin=$ALLOWED_ORIGIN LlmProvider=$LLM_PROVIDER MinSeverity=$MIN_SEVERITY"
+          if [ -n "$ANTHROPIC_SECRET_ARN" ]; then overrides="$overrides AnthropicSecretArn=$ANTHROPIC_SECRET_ARN"; fi
+          sam deploy --no-confirm-changeset --no-fail-on-empty-changeset \
+            --stack-name astro-pulse --region ap-south-1 --resolve-s3 \
+            --capabilities CAPABILITY_IAM --parameter-overrides $overrides

@@ -1,0 +1,116 @@
+"""POST /api/register-chart – compute the Natal Blueprint, store the user
+(pending email confirmation), and send the welcome dossier.
+
+POST /api/preview-chart – same computation without storing or emailing.
+GET  /api/sky – current sidereal positions (no personal data).
+"""
+from __future__ import annotations
+
+import json
+import os
+import uuid
+
+from boto3.dynamodb.conditions import Key
+
+from engine import ephemeris as eph
+from engine.mailer import send_email
+from engine.synthesizer import render_welcome
+from engine.transit_scanner import Event
+from engine.jyotish_core import fmt_lon, nakshatra_info
+
+from . import common
+from .charts import blueprint_response, natal_from_birth
+
+IP_LIMIT_PER_HOUR = int(os.environ.get("REGISTER_IP_LIMIT_PER_HOUR", "10"))
+PREVIEW_IP_LIMIT_PER_HOUR = int(os.environ.get("PREVIEW_IP_LIMIT_PER_HOUR", "60"))
+MAX_CHARTS_PER_EMAIL = int(os.environ.get("MAX_CHARTS_PER_EMAIL", "5"))
+
+
+def _bad(msg: str, status: int = 400):
+    return common.response(status, {"error": msg})
+
+
+def handler(event, _context):
+    ip = common.client_ip(event)
+    if common.rate_limited(f"register#{ip}", IP_LIMIT_PER_HOUR):
+        return _bad("Too many registrations from this address. Please try again later.", 429)
+    try:
+        inp = common.validate_birth_input(common.parse_json_body(event), require_email=True)
+        inp = common.resolve_location(inp)
+    except ValueError as exc:
+        return _bad(str(exc))
+
+    users = common.users_table()
+    existing = users.query(IndexName="EmailIndex", KeyConditionExpression=Key("email").eq(inp["email"]),
+                           ProjectionExpression="user_id, birth, #s", ExpressionAttributeNames={"#s": "status"})["Items"]
+    active = [u for u in existing if u.get("status") != "unsubscribed"]
+    if len(active) >= MAX_CHARTS_PER_EMAIL:
+        return _bad(f"This email already tracks {MAX_CHARTS_PER_EMAIL} charts.", 409)
+    if common.rate_limited(f"email#{inp['email']}", 3, 3600):
+        return _bad("Too many requests for this email. Please try again later.", 429)
+
+    natal = natal_from_birth(inp)
+    now = common.now_utc()
+    view = blueprint_response(natal, now)
+
+    user_id = str(uuid.uuid4())
+    token = common.new_token()
+    users.put_item(Item={
+        "user_id": user_id,
+        "email": inp["email"],
+        "name": inp["name"] or "",
+        "birth": json.loads(json.dumps(inp), parse_float=str),
+        "natal_json": json.dumps(natal, separators=(",", ":")),
+        "engine_version": natal["engine_version"],
+        "status": "pending",
+        "token": token,
+        "created_at": now.isoformat(),
+        "source_ip": ip,
+    })
+
+    base = common.api_base(event)
+    unsub = common.unsubscribe_url(base, user_id, token)
+    conf = common.confirm_url(base, user_id, token)
+    upcoming = [Event(**{k: v for k, v in e.items() if k not in ("key", "id")}) for e in view["upcoming"]]
+    subject, html_body, text = render_welcome(natal, view["transits"], upcoming, conf, unsub)
+    email_sent = True
+    try:
+        send_email(inp["email"], subject, html_body, text, unsub)
+    except Exception:  # noqa: BLE001 - registration still succeeds; user sees the chart
+        common.log.exception("welcome email failed")
+        email_sent = False
+
+    return common.response(201, {
+        "user_id": user_id,
+        "status": "pending_confirmation",
+        "email_sent": email_sent,
+        "message": "Check your inbox and confirm your email to activate transit alerts.",
+        **view,
+    })
+
+
+def preview_handler(event, _context):
+    ip = common.client_ip(event)
+    if common.rate_limited(f"preview#{ip}", PREVIEW_IP_LIMIT_PER_HOUR):
+        return _bad("Too many requests. Please slow down.", 429)
+    try:
+        inp = common.validate_birth_input(common.parse_json_body(event), require_email=False)
+        inp = common.resolve_location(inp)
+    except ValueError as exc:
+        return _bad(str(exc))
+    natal = natal_from_birth(inp)
+    return common.response(200, blueprint_response(natal, common.now_utc()))
+
+
+def sky_handler(_event, _context):
+    now = common.now_utc()
+    jd = eph.jd_from_datetime(now)
+    out = {}
+    for p in ("Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn", "Rahu", "Ketu"):
+        lon, _, spd = eph.position(jd, p)
+        n = nakshatra_info(lon)
+        out[p] = {"longitude": round(lon, 4), "formatted": fmt_lon(lon), "nakshatra": n["name"], "pada": n["pada"],
+                  "retrograde": spd < 0 and p not in ("Rahu", "Ketu")}
+    return common.response(200, {"as_of": now.isoformat(), "ayanamsa": "lahiri", "planets": out},
+                           extra_headers={"Cache-Control": "public, max-age=300"})
+

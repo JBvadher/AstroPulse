@@ -1,0 +1,6 @@
+# Lambda runtime dependencies (boto3 is provided by the Lambda Python runtime).
+# pyswisseph ships no manylinux wheels, so build with `sam build --use-container`.
+pyswisseph==2.10.3.2
+timezonefinder==9.2.0
+tzdata>=2026.1
+anthropic>=2.20.0
