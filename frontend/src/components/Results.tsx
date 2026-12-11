@@ -8,6 +8,8 @@ import { Numerology } from "./Numerology";
 import { Collapse } from "./Collapse";
 import { LifeArea } from "./LifeArea";
 import { Quote } from "./Quote";
+import { Locked, Plans } from "./Plans";
+import { atLeast, usePlan } from "../lib/plan";
 
 type Tab = "chart" | "numbers" | "career" | "love";
 const TABS: { id: Tab; label: string; icon: string }[] = [
@@ -29,6 +31,9 @@ export function Results({ data, greet = false, actions }: { data: Blueprint; gre
   const notes = useMemo(() => insights(data), [data]);
   const guide = useMemo(() => periodGuide(data), [data]);
   const [tab, setTab] = useState<Tab>("chart");
+  const live = usePlan();
+  const level = live?.level ?? data.plan ?? "free";
+  const paid = atLeast(level, "basic");
   const pick = (t: Tab) => { setTab(t); document.querySelector(".tabs")?.scrollIntoView({ behavior: "smooth", block: "start" }); };
   const take = (i: number) => notes[i] && <InsightCard key={i} n={notes[i]} />;
   return (
@@ -56,7 +61,7 @@ export function Results({ data, greet = false, actions }: { data: Blueprint; gre
       </div>
 
       {tab === "numbers" && <Numerology date={natal.birth.local_iso.slice(0, 10)} name={natal.name} />}
-      {(tab === "career" || tab === "love") && <LifeArea key={tab} data={data} kind={tab} />}
+      {(tab === "career" || tab === "love") && <LifeArea key={tab} data={data} kind={tab} paid={paid} />}
       {tab === "chart" && <>
       <div className={`card reveal period ${guide.tone}`}>
         <span className="eyebrow">Your current period</span>
@@ -147,10 +152,11 @@ export function Results({ data, greet = false, actions }: { data: Blueprint; gre
                   <p>{e.summary}</p></div>
               </div>
               {e.analysis && <Analysis a={e.analysis} />}
+              {!e.analysis && e.locked && <Locked what="Full report: what it means for you, timeline, do's, don'ts and remedies" />}
             </li>
           ))}
         </ul>
-        {upcoming.length > 3 && <p className="muted">{upcoming.length - 3} more events follow in the next 45 days. Track this chart and each one arrives by email before it happens.</p>}
+        {upcoming.length > 3 && <p className="muted">{upcoming.length - 3} more events follow in the next 45 days. {paid ? "Each one arrives by email before it happens." : "With Plus, each one arrives by email and on your phone before it happens."}</p>}
       </div>
 
       {notes.length > 6 && <div className="insight-pair">{notes.slice(6).map((n, i) => <InsightCard key={i} n={n} />)}</div>}
@@ -159,6 +165,7 @@ export function Results({ data, greet = false, actions }: { data: Blueprint; gre
       <div className="tab-next">
         {TABS.filter((t) => t.id !== tab).map((t) => <button key={t.id} className="ghost" onClick={() => pick(t.id)}>{t.icon} See {t.label.toLowerCase()}</button>)}
       </div>
+      {!atLeast(level, "premium") && <Plans title={paid ? "Ready for Pro?" : "Get every transit report and alert for ₹51"} />}
       <Quote />
     </div>
   );

@@ -111,13 +111,15 @@ def require_session(event: dict):
 def activate_pending(email: str) -> int:
     """Entering a login code proves the address, which is exactly what the confirmation link checks."""
     from boto3.dynamodb.conditions import Key
+    from . import plans
     users = common.users_table()
+    status = "active" if plans.at_least(email, "basic") else "paused"
     n = 0
     for c in users.query(IndexName="EmailIndex", KeyConditionExpression=Key("email").eq(email))["Items"]:
         if c.get("status") == "pending":
             users.update_item(Key={"user_id": c["user_id"]}, UpdateExpression="SET #s = :s, confirmed_at = :t",
                               ExpressionAttributeNames={"#s": "status"},
-                              ExpressionAttributeValues={":s": "active", ":t": common.now_utc().isoformat()})
+                              ExpressionAttributeValues={":s": status, ":t": common.now_utc().isoformat()})
             n += 1
     return n
 
@@ -158,7 +160,11 @@ def handler(event, _context):
             activity.audit("login_failed", email, ip=ip)
             return common.response(400, {"error": "That code is wrong or expired."})
         token = create_session(email, ip)
-        activated = activate_pending(email)
+        try:
+            activated = activate_pending(email)
+        except Exception:  # noqa: BLE001 - never block a login on this
+            common.log.exception("activate_pending failed")
+            activated = 0
         activity.audit("login", email, ip=ip, activated_charts=activated or None)
         return common.response(200, {"token": token, "email": email, "is_admin": is_admin(email)})
 

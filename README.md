@@ -203,6 +203,20 @@ The LLM is called **at most once per person per run**, and only when at least on
 2. Create an IAM role trusted for `repo:JBvadher/AstroPulse:*`, with permissions for CloudFormation, Lambda, API Gateway, DynamoDB, IAM (role creation), EventBridge Scheduler and S3 (SAM artifacts).
 3. Add the secret `AWS_DEPLOY_ROLE_ARN` and the variables `SENDER_EMAIL` (plus optionally `ALLOWED_ORIGIN`, `LLM_PROVIDER`, `ANTHROPIC_SECRET_ARN` and `MIN_SEVERITY`).
 
+## Payments (Razorpay) and push notifications
+
+Plans: the first transit report is free; **Plus** (₹51, one-time) unlocks every report, alert emails and
+phone notifications and the full Career and Love readings; **Pro** (₹151) is a 30-day pass that adds the
+AI chat. Gating happens on the server (`handlers/plans.py`), admins always have everything.
+
+1. In the Razorpay Dashboard copy the **Key ID** and **Key Secret** (Account & Settings → API Keys).
+2. Add a webhook (Account & Settings → Webhooks) pointing to `<ApiUrl>/api/pay/webhook`, with the events
+   `order.paid` and `payment.captured`, and a secret of your choice.
+3. Deploy with `RazorpayKeyId=... RazorpayKeySecret=... RazorpayWebhookSecret=...` in `--parameter-overrides`.
+   The two secrets are `NoEcho` parameters: type them in your terminal, never commit them.
+
+Push notifications need no setup: the VAPID key pair is created on first use and stored in the alerts table.
+
 ## Configuration reference (Lambda environment)
 
 | Variable | Default | Meaning |

@@ -13,7 +13,7 @@ import json
 
 from boto3.dynamodb.conditions import Key
 
-from . import activity, auth, common
+from . import activity, auth, common, plans
 from .charts import blueprint_response, natal_from_birth
 
 SUMMARY_FIELDS = ("user_id", "name", "birth", "status", "min_severity", "created_at", "confirmed_at",
@@ -53,7 +53,8 @@ def handler(event, _context):
     parts = path.split("/")  # ['', 'api', 'me', ...]
 
     if path == "/api/me" and method == "GET":
-        return common.response(200, {"email": email, "is_admin": auth.is_admin(email), "charts": charts_for(email)})
+        return common.response(200, {"email": email, "is_admin": auth.is_admin(email), "charts": charts_for(email),
+                                     "plan": plans.get_plan(email)})
 
     if len(parts) == 5 and parts[3] == "charts":
         chart = _own_chart(email, parts[4])
@@ -61,7 +62,7 @@ def handler(event, _context):
             return common.response(404, {"error": "Chart not found."})
         if method == "GET":
             natal = json.loads(chart["natal_json"])
-            return common.response(200, {"chart": summary(chart), **blueprint_response(natal, common.now_utc())})
+            return common.response(200, {"chart": summary(chart), **blueprint_response(natal, common.now_utc(), plans.level_of(email))})
         if method == "DELETE":
             common.users_table().delete_item(Key={"user_id": chart["user_id"]})
             activity.audit("chart_deleted", email, chart["user_id"], ip)
@@ -124,6 +125,8 @@ def _update_chart(chart: dict, event: dict, email: str, ip: str):
     if "status" in data:
         if data["status"] not in ("active", "paused"):
             return common.response(400, {"error": "status must be active or paused"})
+        if data["status"] == "active" and not plans.at_least(email, "basic"):
+            return common.response(402, {"error": "Alerts are part of the ₹51 plan.", "need": "basic"})
         sets.append("#s = :s")
         names["#s"] = "status"
         vals[":s"] = data["status"]

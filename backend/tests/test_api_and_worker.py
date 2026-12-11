@@ -41,14 +41,15 @@ def aws(monkeypatch):
         from handlers import common
         importlib.reload(common)
         common.dynamodb.cache_clear()
-        from handlers import (account, activity, admin, auth, register_chart, ses_events, transit_worker,
-                              unsubscribe)
-        for m in (activity, auth, account, admin, ses_events, register_chart, transit_worker, unsubscribe):
+        from handlers import (account, activity, admin, auth, payments, plans, push, register_chart, ses_events,
+                              transit_worker, unsubscribe)
+        for m in (activity, auth, plans, push, payments, account, admin, ses_events, register_chart, transit_worker, unsubscribe):
             importlib.reload(m)
         sent = []
         monkeypatch.setattr(activity, "send_email", lambda *a, **k: sent.append(a) or f"msg-{len(sent)}")
         yield {"register": register_chart, "worker": transit_worker, "unsub": unsubscribe, "sent": sent, "common": common,
-               "auth": auth, "account": account, "admin": admin, "activity": activity, "ses": ses_events}
+               "auth": auth, "account": account, "admin": admin, "activity": activity, "ses": ses_events,
+               "plans": plans, "pay": payments, "push": push}
 
 
 def api_event(body=None, method="POST", qs=None, raw=None, path="", token=None):
@@ -65,36 +66,36 @@ BIRTH = {"name": "Asha", "email": "Asha@Example.com", "date": "1990-01-15", "tim
          "latitude": 19.076, "longitude": 72.8777, "place": "Mumbai, India"}
 
 
+def reg(aws, email="asha@example.com", plan="basic", **over):
+    """Log in (the form needs an account), optionally buy a plan, then save the chart."""
+    tok = login(aws, email)["token"]
+    if plan != "free":
+        aws["plans"].grant(email, plan, f"pay_{email}_{plan}", aws["plans"].PRICES[plan], "test")
+    body = {**{k: v for k, v in BIRTH.items() if k != "email"}, **over}
+    r = aws["register"].handler(api_event(body, token=tok), None)
+    return r, tok
+
+
 def test_validation_errors(aws):
-    r = aws["register"].handler(api_event({**BIRTH, "email": "nope"}), None)
-    assert r["statusCode"] == 400 and "email" in json.loads(r["body"])["error"]
-    r = aws["register"].handler(api_event({**BIRTH, "date": "1990-02-30"}), None)
+    r, tok = reg(aws, date="1990-02-30")
     assert r["statusCode"] == 400
+    r = aws["register"].handler(api_event({**BIRTH}), None)
+    assert r["statusCode"] == 401  # no form without logging in
 
 
 def test_full_lifecycle(aws):
-    r = aws["register"].handler(api_event(BIRTH), None)
+    r, _ = reg(aws)
     assert r["statusCode"] == 201, r["body"]
     body = json.loads(r["body"])
     assert body["natal"]["birth"]["timezone"] == "Asia/Kolkata"   # resolved via timezonefinder
     assert body["natal"]["ashtakavarga"]["sav_total"] == 337
     assert "prastara" not in body["natal"]["ashtakavarga"]
-    assert len(aws["sent"]) == 1 and aws["sent"][0][0] == "asha@example.com"
+    assert aws["sent"][-1][0] == "asha@example.com" and body["status"] == "active"
     uid = body["user_id"]
     user = aws["common"].users_table().get_item(Key={"user_id": uid})["Item"]
-    assert user["status"] == "pending"
-
-    # Pending users get no alerts
-    now = datetime(2025, 3, 27, tzinfo=timezone.utc)
-    stats = aws["worker"].handler({"now": now.isoformat()}, None)
-    assert stats["users"] == 0
-
-    # Confirm (double opt-in)
-    r = aws["unsub"].confirm_handler(api_event(method="GET", qs={"u": uid, "t": user["token"]}), None)
-    assert r["statusCode"] == 200
-    assert aws["common"].users_table().get_item(Key={"user_id": uid})["Item"]["status"] == "active"
 
     # Worker sends one digest, then dedups on the next run
+    now = datetime(2025, 3, 27, tzinfo=timezone.utc)
     stats = aws["worker"].handler({"now": now.isoformat()}, None)
     assert stats["emails"] == 1 and stats["events"] >= 1, stats
     to, subject, html_body, text, unsub = aws["sent"][-1]
@@ -115,23 +116,48 @@ def test_full_lifecycle(aws):
     assert aws["common"].users_table().get_item(Key={"user_id": uid})["Item"]["status"] == "unsubscribed"
 
 
+def test_free_plan_saves_chart_with_alerts_off(aws):
+    r, tok = reg(aws, plan="free")
+    out = json.loads(r["body"])
+    assert r["statusCode"] == 201 and out["status"] == "paused" and out["plan"] == "free"
+    ups = out["upcoming"]
+    if len(ups) > 1:
+        assert ups[0]["analysis"] and ups[1]["analysis"] is None and ups[1]["locked"]
+    p = f"/api/me/charts/{out['user_id']}"
+    r = aws["account"].handler(api_event({"status": "active"}, method="PATCH", path=p, token=tok), None)
+    assert r["statusCode"] == 402
+    # a free chart that is somehow active still gets no alerts
+    aws["common"].users_table().update_item(Key={"user_id": out["user_id"]}, UpdateExpression="SET #s = :s",
+                                            ExpressionAttributeNames={"#s": "status"}, ExpressionAttributeValues={":s": "active"})
+    stats = aws["worker"].handler({"now": datetime(2025, 3, 27, tzinfo=timezone.utc).isoformat()}, None)
+    assert stats["emails"] == 0 and stats["skipped_free"] == 1
+    # paying unlocks it
+    aws["plans"].grant("asha@example.com", "basic", "pay_1", 5100, "test")
+    r = aws["account"].handler(api_event({"status": "active"}, method="PATCH", path=p, token=tok), None)
+    assert r["statusCode"] == 200
+
+
 def test_bad_token_rejected(aws):
-    body = json.loads(aws["register"].handler(api_event(BIRTH), None)["body"])
+    body = json.loads(reg(aws)[0]["body"])
     r = aws["unsub"].handler(api_event(method="POST", qs={"u": body["user_id"], "t": "wrong"}), None)
     assert r["statusCode"] == 404
 
 
 def test_rate_limit(aws, monkeypatch):
     monkeypatch.setattr(aws["register"], "IP_LIMIT_PER_HOUR", 2)
-    codes = [aws["register"].handler(api_event({**BIRTH, "email": f"u{i}@example.com"}), None)["statusCode"] for i in range(3)]
+    codes = [reg(aws, email=f"u{i}@example.com")[0]["statusCode"] for i in range(3)]
     assert codes == [201, 201, 429]
 
 
 def test_preview_and_sky(aws):
-    r = aws["register"].preview_handler(api_event({k: v for k, v in BIRTH.items() if k != "email"}), None)
+    preview = {k: v for k, v in BIRTH.items() if k != "email"}
+    assert aws["register"].preview_handler(api_event(preview), None)["statusCode"] == 401
+    tok = login(aws, "asha@example.com")["token"]
+    r = aws["register"].preview_handler(api_event(preview, token=tok), None)
     assert r["statusCode"] == 200
     body = json.loads(r["body"])
-    assert body["transits"]["planets"]["Saturn"]["sav"] >= 0
+    assert body["transits"]["planets"]["Saturn"]["sav"] >= 0 and body["plan"] == "free"
+    assert all(e["analysis"] is None for e in body["upcoming"][1:])
     r = aws["register"].sky_handler(api_event(method="GET"), None)
     assert set(json.loads(r["body"])["planets"]) >= {"Sun", "Moon", "Rahu", "Ketu"}
 
@@ -142,29 +168,22 @@ def test_mime_has_one_click_unsubscribe():
     assert msg["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
 
 
-def test_reregister_pending_resends_instead_of_duplicating(aws):
-    first = json.loads(aws["register"].handler(api_event(BIRTH), None)["body"])
-    r = aws["register"].handler(api_event(BIRTH), None)
-    second = json.loads(r["body"])
-    assert r["statusCode"] == 200 and second["resent"] and second["user_id"] == first["user_id"]
-    assert len(aws["sent"]) == 2
-    items = aws["common"].users_table().scan()["Items"]
-    assert len(items) == 1
-
-
 def test_reregister_active_does_not_email(aws):
-    body = json.loads(aws["register"].handler(api_event(BIRTH), None)["body"])
-    tok = aws["common"].users_table().get_item(Key={"user_id": body["user_id"]})["Item"]["token"]
-    aws["unsub"].confirm_handler(api_event(method="GET", qs={"u": body["user_id"], "t": tok}), None)
-    r = json.loads(aws["register"].handler(api_event(BIRTH), None)["body"])
-    assert r["status"] == "active" and r["email_sent"] is False and len(aws["sent"]) == 1
+    r, tok = reg(aws)
+    n = len(aws["sent"])
+    body = {k: v for k, v in BIRTH.items() if k != "email"}
+    out = json.loads(aws["register"].handler(api_event(body, token=tok), None)["body"])
+    assert out["status"] == "active" and out["email_sent"] is False and len(aws["sent"]) == n
+    assert len(aws["common"].users_table().scan()["Items"]) == 1
 
 
 def test_unverified_recipient_reports_failure(aws, monkeypatch):
+    tok = login(aws, "asha@example.com")["token"]
     def reject(*a, **k):
         raise Exception("MessageRejected: Email address is not verified. The following identities failed the check")
     monkeypatch.setattr(aws["activity"], "send_email", reject)
-    r = json.loads(aws["register"].handler(api_event(BIRTH), None)["body"])
+    body = {k: v for k, v in BIRTH.items() if k != "email"}
+    r = json.loads(aws["register"].handler(api_event(body, token=tok), None)["body"])
     assert r["email_sent"] is False and "couldn't email" in r["message"]
 
 
@@ -207,6 +226,7 @@ def test_code_attempts_are_limited(aws):
 
 def test_signed_in_registration_is_active_and_editable(aws):
     tok = login(aws, "asha@example.com")["token"]
+    aws["plans"].grant("asha@example.com", "basic", "pay_a", 5100, "test")
     body = {k: v for k, v in BIRTH.items() if k != "email"}
     r = aws["register"].handler(api_event(body, token=tok), None)
     out = json.loads(r["body"])
@@ -246,10 +266,8 @@ def test_signed_in_registration_is_active_and_editable(aws):
 
 
 def test_admin_panel(aws, monkeypatch):
-    r = aws["register"].handler(api_event(BIRTH), None)
+    r, _ = reg(aws)
     uid = json.loads(r["body"])["user_id"]
-    user = aws["common"].users_table().get_item(Key={"user_id": uid})["Item"]
-    aws["unsub"].confirm_handler(api_event(method="GET", qs={"u": uid, "t": user["token"]}), None)
     aws["worker"].handler({"now": datetime(2025, 3, 27, tzinfo=timezone.utc).isoformat()}, None)
 
     user_tok = login(aws, "asha@example.com")["token"]
@@ -259,7 +277,7 @@ def test_admin_panel(aws, monkeypatch):
     tok = admin["token"]
     ov = json.loads(aws["admin"].handler(api_event(method="GET", path="/api/admin/overview", token=tok), None)["body"])
     assert ov["totals"]["charts"] == 1 and ov["totals"]["by_status"] == {"active": 1}
-    assert ov["emails_30d"]["by_kind"].get("welcome") == 1 and ov["emails_30d"]["by_kind"].get("code_login") == 2
+    assert ov["emails_30d"]["by_kind"].get("welcome") == 1 and ov["emails_30d"]["by_kind"].get("code_login") == 3
     assert ov["recent_runs"] and ov["recent_runs"][0]["emails"] == 1
 
     subs = json.loads(aws["admin"].handler(api_event(method="GET", path="/api/admin/subscribers", token=tok), None)["body"])
@@ -274,13 +292,13 @@ def test_admin_panel(aws, monkeypatch):
                                                     qs={"pk": emails[0]["pk"], "sk": emails[0]["sk"]}, token=tok), None)["body"])
     assert "Saturn" in one["html"]
     audit = json.loads(aws["admin"].handler(api_event(method="GET", path="/api/admin/audit", token=tok), None)["body"])["audit"]
-    assert {"signup", "chart_confirmed", "login", "login_code_sent"} <= {a["kind"] for a in audit}
+    assert {"signup", "payment", "login", "login_code_sent"} <= {a["kind"] for a in audit}
     runs = json.loads(aws["admin"].handler(api_event(method="GET", path="/api/admin/runs", token=tok), None)["body"])["runs"]
     assert runs[0]["users"] == 1
 
 
 def test_ses_bounce_marks_log_and_suppresses(aws):
-    r = aws["register"].handler(api_event(BIRTH), None)
+    r, _ = reg(aws)
     uid = json.loads(r["body"])["user_id"]
     welcome = [e for e in aws["activity"].logs_table().scan()["Items"] if e.get("kind") == "welcome"][0]
     sns = {"Records": [{"Sns": {"Message": json.dumps({
@@ -295,15 +313,95 @@ def test_ses_bounce_marks_log_and_suppresses(aws):
 def test_failed_email_is_logged(aws, monkeypatch):
     def boom(*a, **k):
         raise Exception("Throttling")
+    tok = login(aws, "asha@example.com")["token"]
     monkeypatch.setattr(aws["activity"], "send_email", boom)
-    aws["register"].handler(api_event(BIRTH), None)
-    rows = [e for e in aws["activity"].logs_table().scan()["Items"] if e["pk"].startswith("email#")]
+    aws["register"].handler(api_event({k: v for k, v in BIRTH.items() if k != "email"}, token=tok), None)
+    rows = [e for e in aws["activity"].logs_table().scan()["Items"] if e["pk"].startswith("email#") and e["kind"] == "welcome"]
     assert rows[0]["status"] == "failed" and "Throttling" in rows[0]["error"]
 
 
+def _pending(aws, email):
+    aws["common"].users_table().put_item(Item={"user_id": "u-" + email, "email": email, "status": "pending", "token": "t"})
+    return "u-" + email
+
+
 def test_login_confirms_pending_charts(aws):
-    uid = json.loads(aws["register"].handler(api_event(BIRTH), None)["body"])["user_id"]
-    assert aws["common"].users_table().get_item(Key={"user_id": uid})["Item"]["status"] == "pending"
-    login(aws, "asha@example.com")
-    item = aws["common"].users_table().get_item(Key={"user_id": uid})["Item"]
-    assert item["status"] == "active" and item["confirmed_at"]
+    free, paid = _pending(aws, "free@example.com"), _pending(aws, "paid@example.com")
+    aws["plans"].grant("paid@example.com", "basic", "pay_p", 5100, "test")
+    login(aws, "free@example.com")
+    login(aws, "paid@example.com")
+    get = lambda u: aws["common"].users_table().get_item(Key={"user_id": u})["Item"]
+    assert get(free)["status"] == "paused" and get(paid)["status"] == "active" and get(paid)["confirmed_at"]
+
+
+# ---------------------------------------------------------------- payments & push
+
+def _sig(secret, msg):
+    import hashlib, hmac
+    return hmac.new(secret.encode(), msg.encode(), hashlib.sha256).hexdigest()
+
+
+def test_checkout_verify_and_webhook(aws, monkeypatch):
+    pay = aws["pay"]
+    monkeypatch.setattr(pay, "KEY_ID", "rzp_test_x")
+    monkeypatch.setattr(pay, "KEY_SECRET", "sek")
+    monkeypatch.setattr(pay, "WEBHOOK_SECRET", "whsek")
+    orders = {}
+    def fake(method, path, body=None):
+        if method == "POST":
+            orders["order_1"] = {"id": "order_1", "amount": body["amount"], "notes": body["notes"], "status": "created", "amount_paid": 0}
+            return orders["order_1"]
+        return orders[path.split("/")[-1]]
+    monkeypatch.setattr(pay, "_rzp", fake)
+    tok = login(aws, "asha@example.com")["token"]
+    plan = json.loads(pay.handler(api_event(method="GET", path="/api/me/plan", token=tok), None)["body"])
+    assert plan["level"] == "free" and plan["payments_enabled"] and plan["prices"]["basic"] == 5100
+    r = pay.handler(api_event({"plan": "premium"}, path="/api/pay/order", token=tok), None)
+    o = json.loads(r["body"])
+    assert r["statusCode"] == 200 and o["amount"] == 15100 and o["key_id"] == "rzp_test_x"
+
+    # a forged signature is refused
+    bad = {"razorpay_order_id": "order_1", "razorpay_payment_id": "pay_1", "razorpay_signature": "nope"}
+    assert pay.handler(api_event(bad, path="/api/pay/verify", token=tok), None)["statusCode"] == 400
+    orders["order_1"].update(status="paid", amount_paid=15100)
+    good = {**bad, "razorpay_signature": _sig("sek", "order_1|pay_1")}
+    r = json.loads(pay.handler(api_event(good, path="/api/pay/verify", token=tok), None)["body"])
+    assert r["level"] == "premium" and r["premium_until"]
+    first_until = r["premium_until"]
+
+    # the webhook for the same payment does not extend twice
+    hook = json.dumps({"event": "order.paid", "payload": {"payment": {"entity": {"id": "pay_1", "order_id": "order_1"}},
+                                                         "order": {"entity": orders["order_1"]}}})
+    ev = {**api_event(path="/api/pay/webhook", raw=hook), "headers": {"X-Razorpay-Signature": _sig("whsek", hook)}}
+    assert pay.handler(ev, None)["statusCode"] == 200
+    assert aws["plans"].get_plan("asha@example.com")["premium_until"] == first_until
+    ev["headers"]["X-Razorpay-Signature"] = "forged"
+    assert pay.handler(ev, None)["statusCode"] == 401
+    # a second month stacks on top
+    aws["plans"].grant("asha@example.com", "premium", "pay_2", 15100, "test")
+    assert aws["plans"].get_plan("asha@example.com")["premium_until"] > first_until
+    # someone else cannot claim this payment
+    other = login(aws, "eve@example.com")["token"]
+    assert pay.handler(api_event(good, path="/api/pay/verify", token=other), None)["statusCode"] == 403
+
+
+def test_admin_is_always_premium(aws):
+    assert aws["plans"].level_of("boss@example.com") == "premium"
+
+
+def test_push_keys_subscribe_and_send(aws, monkeypatch):
+    pay, push = aws["pay"], aws["push"]
+    push._cache.clear()
+    k1 = json.loads(pay.handler(api_event(method="GET", path="/api/push/key"), None)["body"])["public_key"]
+    push._cache.clear()
+    assert push.keys()["public"] == k1 and len(k1) > 80  # stored once, reused
+    tok = login(aws, "asha@example.com")["token"]
+    sub = {"endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": {"p256dh": "p", "auth": "a"}}
+    assert pay.handler(api_event({"subscription": sub}, path="/api/push/subscribe", token=tok), None)["statusCode"] == 200
+    calls = []
+    import pywebpush
+    monkeypatch.setattr(pywebpush, "webpush", lambda *a, **k: calls.append((a, k)))
+    assert push.send("asha@example.com", "Saturn enters Pisces", "Big shift") == 1
+    assert json.loads(calls[0][0][1])["title"] == "Saturn enters Pisces"
+    pay.handler(api_event({"endpoint": sub["endpoint"]}, path="/api/push/unsubscribe", token=tok), None)
+    assert push.subscriptions("asha@example.com") == []
