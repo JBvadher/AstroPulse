@@ -41,11 +41,8 @@ def issue_code(email: str, purpose: str, ip: str, extra: dict | None = None) -> 
         "pk": f"otp#{email}", "sk": purpose, "code_hash": _h(f"{email}|{purpose}|{code}"),
         "attempts": 0, "ttl": int(time.time()) + OTP_TTL, **(extra or {}),
     })
-    title = "Your Astro Pulse login code" if purpose == "login" else "Confirm your new Astro Pulse email"
-    body = (f"<p style='font-size:15px'>Your code is</p><p style='font-size:34px;letter-spacing:8px;font-weight:bold;"
-            f"color:#3b2a6b'>{code}</p><p class='muted'>It expires in 10 minutes. If you didn't request it, ignore this email.</p>")
-    from engine.synthesizer import wrap_email
-    page = wrap_email(title, body, "Astro Pulse · Vedic transit alerts")
+    from engine.email_templates import code_email
+    title, page = code_email(code, purpose)
     text = f"{title}\n\nYour code is {code}\nIt expires in 10 minutes. If you didn't request it, ignore this email."
     activity.send_and_log(f"code_{purpose.split('#')[0]}", email, f"{code} is your Astro Pulse code", page, text,
                           store_html=False)

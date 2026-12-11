@@ -60,7 +60,7 @@ def test_llm_success_and_refusal(setup, monkeypatch):
 
     monkeypatch.setattr(anthropic, "Anthropic", fake_client("end_turn"))
     _, html, _, writer = synthesizer.render_digest(natal, events, "https://x/unsub")
-    assert writer == "llm" and "<strong>bold</strong>" in html
+    assert writer == "llm" and ">bold</strong>" in html
     assert calls["model"] == "claude-opus-5-5" and '"events"' in calls["messages"][0]["content"]
     monkeypatch.setattr(anthropic, "Anthropic", fake_client("refusal"))
     *_, writer = synthesizer.render_digest(natal, events, "https://x/unsub")
@@ -70,3 +70,34 @@ def test_llm_success_and_refusal(setup, monkeypatch):
 def test_markdown_escapes_html():
     out = synthesizer.markdown_to_html("## <b>x</b>\n- a & b")
     assert "&lt;b&gt;" in out and "&amp;" in out
+
+
+def test_email_templates_are_well_formed():
+    """Every inline style must survive attribute quoting (a stray quote silently drops the whole design)."""
+    from html.parser import HTMLParser
+
+    from engine import email_templates as T
+
+    natal = build_natal_chart("1990-01-15", "10:30", 19.076, 72.8777, "Asia/Kolkata", name="Asha")
+    events = sorted(scan_user(natal, Sky(datetime(2025, 3, 20, tzinfo=timezone.utc), datetime(2025, 4, 10, tzinfo=timezone.utc))),
+                    key=lambda e: -e.severity)[:2]
+    _, digest, text, _ = synthesizer.render_digest(natal, events, "https://x/unsub")
+    _, code_html = T.code_email("123456", "login")
+
+    class Styles(HTMLParser):
+        bad = []
+
+        def handle_starttag(self, tag, attrs):
+            for k, v in attrs:
+                if k == "style" and "font:" in (v or "") and "sans-serif" not in v:
+                    self.bad.append((tag, v))
+            if any(k not in ("style", "role", "cellpadding", "cellspacing", "border", "width", "height", "align", "valign",
+                             "bgcolor", "href", "class", "lang", "charset", "name", "content", "colspan") for k, _ in attrs):
+                self.bad.append((tag, attrs))
+
+    for doc in (digest, code_html):
+        s = Styles()
+        s.feed(doc)
+        assert not s.bad, s.bad[:3]
+    assert "1. Event header" in text and "7. Remedial" in text and "Unsubscribe" in digest
+    assert all(d in code_html for d in "123456") and "123456 is your Astro Pulse code" in code_html
