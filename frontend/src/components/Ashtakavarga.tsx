@@ -4,14 +4,14 @@ const SIGNS = ["Ar", "Ta", "Ge", "Cn", "Le", "Vi", "Li", "Sc", "Sg", "Cp", "Aq",
 
 function heat(v: number, max: number) {
   const t = Math.min(1, v / max);
-  return `hsl(${Math.round(t * 120)}, 55%, ${88 - t * 30}%)`;
+  return `hsla(${Math.round(t * 140)}, 75%, ${22 + t * 18}%, .85)`;
 }
 
 export function Ashtakavarga({ natal }: { natal: Natal }) {
   const { bav, sav, sav_total } = natal.ashtakavarga;
   const order = Array.from({ length: 12 }, (_, i) => (natal.lagna.sign_index + i) % 12);
   return (
-    <div className="card">
+    <div className="card reveal">
       <h3>Ashtakavarga (SAV total {sav_total})</h3>
       <div className="scroll">
         <table className="grid">

@@ -45,7 +45,7 @@ export function BirthForm({ busy, onSubmit, initial, sessionEmail, saved = [], o
   });
 
   return (
-    <form className="card form" onSubmit={(e) => { e.preventDefault(); onSubmit(input(), "register"); }}>
+    <form className="card form reveal in" onSubmit={(e) => { e.preventDefault(); onSubmit(input(), "register"); }}>
       <h2>Your birth details</h2>
       {saved.length > 0 && onPick && (
         <div className="chips">
