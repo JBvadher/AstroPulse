@@ -1,0 +1,185 @@
+# Astro Pulse
+
+Astro Pulse tracks live **sidereal (Vedic) planetary transits** against a person's exact birth chart and emails them **before** every astrologically significant event, with a report written for their chart.
+
+* **Natal Blueprint**: D1 / D9 / D10, Nakshatra and pada, dignity, Vargottama, Pushkara Navamsa, combustion, Neechabhanga, functional nature for the Lagna (Yogakaraka, Functional Benefic or Malefic, Maraka, Badhaka), full Ashtakavarga (BAV, SAV, prastara and Kakshya), and a Vimshottari MD/AD/PD tree.
+* **Transit scanner**: solves for the **exact time** of each event (it doesn't just sample "now"), so short events between runs are not missed.
+* **Email**: one digest per run per person, deduplicated, HTML and plain text, with RFC 8058 one-click unsubscribe. An LLM (Claude) can write a deeper report; this is optional and switched on by config.
+
+```
+frontend/  (GitHub Pages, Vite + React + TS)  ──POST /api/register-chart──▶  API Gateway (HTTP API, ap-south-1)
+                                                                          │
+                     EventBridge Scheduler (00/06/12/18 UTC) ──▶ TransitWorker Lambda
+                                                                          │
+                                   DynamoDB (Users, Alerts) ◀──┴──▶ Amazon SES (+ optional Claude)
+```
+
+## What gets detected
+
+| Family | Details | Base severity (1–10) |
+|---|---|---|
+| Sign ingress | All of Sun to Ketu (the Moon is excluded as too fast), including retrograde re-entries. Includes house from Lagna and from the Moon, SAV, the planet's BAV, Kakshya bindu and gochara from the Moon | Jupiter, Saturn, Rahu, Ketu 7 · Mars 4 · others 3 |
+| **Sade Sati / Ashtama / Kantaka Shani** | Saturn entering the 12th, 1st or 2nd from the Moon (all three phases plus the end), the 8th, or the 4th | 6–8 |
+| Nakshatra ingress | Slow movers into any nakshatra; any planet into your **Janma Nakshatra** | 5 (+2 for Janma) |
+| Gandanta | Entering the water–fire junctions (Revati–Ashwini, Ashlesha–Magha, Jyeshtha–Mula) | 3–5 |
+| Stations | Mercury, Venus, Mars, Jupiter and Saturn turning retrograde or direct, alerted **48 h ahead**, with "stalls on natal X" when within 3° | 5–8 |
+| Exact contacts | Conjunctions (≤1°30′ orb window), oppositions, **Saturn, Jupiter and nodal returns**, the nodal half-return, and Parashari special aspects (Saturn 3/7/10, Jupiter 5/7/9, Mars 4/7/8, Rahu 5/7/9, ≤2°) on all natal planets and the Lagna. Triple passes from retrograde motion are separate alerts | 3–8 |
+| Eclipses | Every solar and lunar eclipse (type, degree, house). Severity rises when within 5° of a natal point or the Lagna–7th axis | 5–8 |
+| Lunations | Amavasya or Purnima within 5° of a natal point | 4–5 |
+| Combustion | Mars, Mercury, Jupiter, Venus and Saturn entering or leaving Asta (classical orbs, with retrograde orbs for Mercury and Venus) | 3–5 |
+| Graha Yuddha | Two of Mars, Mercury, Jupiter, Venus and Saturn conjunct within 1° (winner by northern latitude) | 4 |
+| Kakshya | Saturn and Jupiter entering a 3°45′ Kakshya, with or without a bindu | 3–4 |
+| Dasha changes | MD (alert 14 days ahead), AD (7 days), PD | 9 / 7 / 3 |
+| **Dasha–transit sync** | Any event that involves the running MD or AD lord, or activates a house it rules, is boosted by +1 to +3 and explained in the report | boost |
+
+Emails go out for events at or above `MinSeverity` (default **5**). For a typical chart that is about 1–2 emails a week, with the important events batched together.
+
+## Accuracy and reference tests
+
+`backend/tests` checks the engine against published values: Lahiri ayanamsa at J2000; the 2025 Saturn→Pisces, Jupiter→Gemini, Jupiter→Cancer, Jupiter retrograde back into Gemini, and Rahu/Ketu ingress dates; Mercury, Venus, Jupiter and Saturn stations; the 2024–2026 solar and lunar eclipses (type and time of maximum); lunations; and published charts (Indira Gandhi: Cancer Lagna, Moon in Uttara Ashadha; Vivekananda's 1863 chart, which tests historical Kolkata time offsets). It also checks classical rules: navamsa and dasamsa mapping, nakshatra boundaries, Ashtakavarga totals (each BAV total and **SAV = 337**) over 200 random charts, Vimshottari balance and span, functional-nature cases, DST ambiguity, and that every reported contact is exact to within 0.01°.
+
+The Swiss Ephemeris data files (`sepl_18`, `semo_18`, `seas_18`, covering 1800–2399) are bundled in `backend/src/ephe`, so Lambda never falls back to a missing ephemeris path.
+
+**Conventions (configurable):** Lahiri ayanamsa; **mean** lunar node by default (`ASTROPULSE_NODE_TYPE=true` switches to the true node). Mean matches the Rahu/Ketu dates that Indian panchangs publish, and it does not wobble across boundaries. Whole-sign houses, plus Sripati bhava chalit. Vimshottari year = 365.25 days.
+
+## Repository layout
+
+```
+backend/
+  template.yaml          SAM: HTTP API, 6 Lambdas, 2 DynamoDB tables, EventBridge schedule, SES/IAM
+  src/engine/            jyotish_core.py, transit_scanner.py, synthesizer.py, mailer.py, ephemeris.py, constants.py
+  src/handlers/          register_chart.py (register, preview, sky), transit_worker.py, unsubscribe.py (unsubscribe + confirm)
+  src/ephe/              Swiss Ephemeris data files
+  tests/                 pytest suite (engine reference values + API/worker end-to-end with moto)
+  dev_server.py          local API (preview + sky) with no AWS needed
+frontend/                Vite + React + TypeScript SPA (minimal UI; a design pass comes later)
+.github/workflows/       ci.yml, deploy-pages.yml, deploy-aws.yml (manual)
+```
+
+### API
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/register-chart` | `{name, email, date: "YYYY-MM-DD", time: "HH:MM[:SS]", place, latitude?, longitude?, timezone?, ayanamsa?}`. Computes the chart, stores it as **pending**, and emails the welcome dossier with a confirm link. Returns the blueprint, live transits and the next 45 days of events |
+| POST | `/api/preview-chart` | Same computation; nothing is stored or emailed |
+| GET | `/api/sky` | Current sidereal positions |
+| GET | `/api/confirm?u=&t=` | Double opt-in. Alerts start only after confirmation, which protects your SES reputation |
+| GET or POST | `/api/unsubscribe?u=&t=` | GET shows a confirmation page, so link scanners can't unsubscribe people. POST (form button or RFC 8058 one-click) unsubscribes |
+
+Protections: email validation, a per-IP rate limit (10 registrations an hour, 60 previews), a per-email rate limit, at most 5 charts per email, and API throttling (10 rps, burst 20).
+
+## Local development (no AWS)
+
+```bash
+cd backend
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+python -m pytest            # 72 tests
+python dev_server.py        # http://localhost:8787
+
+cd ../frontend
+npm install
+VITE_API_URL=http://localhost:8787 npm run dev   # http://localhost:5173
+```
+
+---
+
+## Deploying
+
+Steps marked **🔑 needs your AWS credentials** must be run by you (or by the GitHub workflow, once you give it a role). Nothing in this repository has access to your AWS account.
+
+### 0. Prerequisites
+
+* An AWS account, the AWS CLI (`aws configure`), the [SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html), and **Docker** running. `pyswisseph` has no prebuilt Linux wheels, so it is compiled in the Lambda build container.
+
+### 1. Verify a sender in Amazon SES (ap-south-1) 🔑
+
+```bash
+# Simplest: verify one address (you'll get a confirmation email)
+aws sesv2 create-email-identity --region ap-south-1 --email-identity alerts@yourdomain.com
+
+# Better deliverability: verify the whole domain (adds DKIM). Add the 3 CNAME records it prints to your DNS.
+aws sesv2 create-email-identity --region ap-south-1 --email-identity yourdomain.com
+```
+
+New SES accounts are in the **sandbox**: they can only send to verified addresses. To test, verify your own inbox too. To email the public, **request production access** in the console (SES → Account dashboard → *Request production access*). Mention transactional transit alerts, double opt-in, and one-click unsubscribe. Approval usually takes about a day.
+
+### 2. Deploy the backend with SAM (ap-south-1) 🔑
+
+```bash
+cd backend
+sam build --use-container
+sam deploy --guided --region ap-south-1 --stack-name astro-pulse --capabilities CAPABILITY_IAM
+```
+
+Answer the prompts:
+
+| Parameter | Value |
+|---|---|
+| `SenderEmail` | the verified address from step 1 |
+| `AllowedOrigin` | `https://jbvadher.github.io` (or your custom domain, no trailing slash) |
+| `LlmProvider` | `none` to start (built-in report writer), or `anthropic` / `bedrock`, see below |
+| `MinSeverity` | `5` (raise it for fewer emails, lower it for more) |
+| `EmailDryRun` | `true` logs emails instead of sending them, while waiting for SES production access |
+
+When it finishes, copy the **`ApiUrl`** output. Quick check:
+
+```bash
+curl "$API_URL/api/sky"
+```
+
+Run the worker once by hand: `aws lambda invoke --function-name <TransitWorkerName output> /dev/stdout`.
+
+### 3. Publish the frontend on GitHub Pages
+
+1. On GitHub, go to **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+2. Go to **Settings → Secrets and variables → Actions → Variables**, and add `VITE_API_URL` = the `ApiUrl` from step 2. A secret with that name also works.
+3. Push to `main` (or run *Deploy frontend to GitHub Pages* manually). The site is published at `https://jbvadher.github.io/AstroPulse/`.
+
+### 4. Optional: deep LLM synthesis
+
+The built-in writer already produces all seven report sections (header and severity, mechanics, real-life manifestation, timeline, do's, don'ts, remedies) from the chart's lordships, Ashtakavarga and Dasha state. To have Claude write a deeper report:
+
+* **Anthropic API** 🔑: create a secret, then redeploy with `LlmProvider=anthropic` and `AnthropicSecretArn=<arn>`.
+  ```bash
+  aws secretsmanager create-secret --region ap-south-1 --name astro-pulse/anthropic \
+    --secret-string '{"ANTHROPIC_API_KEY":"sk-ant-..."}'
+  ```
+  The default model is `claude-opus-5-5` (`LlmModel` parameter), called with server-side refusal fallbacks enabled.
+* **Amazon Bedrock** 🔑: enable Claude model access in a Bedrock region, then redeploy with `LlmProvider=bedrock`, `LlmModel=anthropic.claude-opus-5-5` and `BedrockRegion=<region>`.
+
+The LLM is called **at most once per person per run**, and only when at least one event is due. Any LLM error or refusal falls back to the built-in writer, so an alert is never lost.
+
+### Optional: deploy the backend from GitHub Actions 🔑
+
+`deploy-aws.yml` runs `sam build --use-container && sam deploy` when you trigger it manually. One-time setup in your AWS account:
+
+1. Add GitHub as an OIDC identity provider (`token.actions.githubusercontent.com`, audience `sts.amazonaws.com`).
+2. Create an IAM role trusted for `repo:JBvadher/AstroPulse:*`, with permissions for CloudFormation, Lambda, API Gateway, DynamoDB, IAM (role creation), EventBridge Scheduler and S3 (SAM artifacts).
+3. Add the secret `AWS_DEPLOY_ROLE_ARN` and the variables `SENDER_EMAIL` (plus optionally `ALLOWED_ORIGIN`, `LLM_PROVIDER`, `ANTHROPIC_SECRET_ARN` and `MIN_SEVERITY`).
+
+## Configuration reference (Lambda environment)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MIN_SEVERITY` | 5 | Lowest severity that triggers an email |
+| `LOOKAHEAD_DAYS` | 16 | Scan window per run (must exceed the longest alert lead time, 14 days) |
+| `MAX_EVENTS_PER_EMAIL` | 8 | The rest go out in the next run |
+| `ASTROPULSE_NODE_TYPE` | mean | `mean` or `true` lunar node |
+| `LLM_PROVIDER` / `LLM_MODEL` / `LLM_EFFORT` | none / claude-opus-5-5 / medium | Synthesis writer |
+| `EMAIL_DRY_RUN` | false | Log instead of send |
+
+Each user item can also carry its own `min_severity`.
+
+## Costs at small scale
+
+Lambda, API Gateway and DynamoDB on-demand stay within or near the free tier for hundreds of users. SES costs $0.10 per 1,000 emails. The LLM is the only meaningful variable cost, and it is off by default.
+
+## Licensing note
+
+`pyswisseph` and the Swiss Ephemeris are dual-licensed: **AGPL-3.0** or a paid Swiss Ephemeris Professional License from Astrodienst. Running a public web service on them under the AGPL means you must offer the service's source code to its users. This public repository plus a link in the site footer covers that, as long as the project's own license is AGPL-compatible. Otherwise, buy the professional license. Choose a `LICENSE` for this repository with that in mind.
+
+## Roadmap
+
+* **Phase 2:** Vedha (gochara obstruction), Tara Bala / Chandra Bala daily quality, Shadbala, Kakshya for Mars, per-user alert preferences, a weekly summary email, and SQS fan-out for large user counts.
+* **Phase 3:** the full UI and design pass (Tailwind, chart interactivity, transit timeline), accounts, and editing birth data.
