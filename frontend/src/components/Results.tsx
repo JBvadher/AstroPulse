@@ -10,7 +10,7 @@ export function Results({ data }: { data: Blueprint }) {
   const tz = natal.birth.timezone;
   return (
     <div className="results">
-      {data.message && <div className="notice">{data.message}</div>}
+      {data.message && <div className={`notice ${data.email_sent === false ? "warn" : ""}`}>{data.message}</div>}
       {natal.warnings.map((w) => <div key={w} className="notice warn">{w}</div>)}
       <div className="card">
         <h2>Natal Blueprint{natal.name ? ` – ${natal.name}` : ""}</h2>

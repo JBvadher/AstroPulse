@@ -42,9 +42,10 @@ def handler(event, _context):
 
     users = common.users_table()
     existing = users.query(IndexName="EmailIndex", KeyConditionExpression=Key("email").eq(inp["email"]),
-                           ProjectionExpression="user_id, birth, #s", ExpressionAttributeNames={"#s": "status"})["Items"]
+                           ProjectionExpression="user_id, birth, #s, #t", ExpressionAttributeNames={"#s": "status", "#t": "token"})["Items"]
+    same = next((u for u in existing if u.get("status") != "unsubscribed" and _same_birth(u.get("birth", {}), inp)), None)
     active = [u for u in existing if u.get("status") != "unsubscribed"]
-    if len(active) >= MAX_CHARTS_PER_EMAIL:
+    if not same and len(active) >= MAX_CHARTS_PER_EMAIL:
         return _bad(f"This email already tracks {MAX_CHARTS_PER_EMAIL} charts.", 409)
     if common.rate_limited(f"email#{inp['email']}", 3, 3600):
         return _bad("Too many requests for this email. Please try again later.", 429)
@@ -53,40 +54,74 @@ def handler(event, _context):
     now = common.now_utc()
     view = blueprint_response(natal, now)
 
-    user_id = str(uuid.uuid4())
-    token = common.new_token()
-    users.put_item(Item={
-        "user_id": user_id,
-        "email": inp["email"],
-        "name": inp["name"] or "",
-        "birth": json.loads(json.dumps(inp), parse_float=str),
-        "natal_json": json.dumps(natal, separators=(",", ":")),
-        "engine_version": natal["engine_version"],
-        "status": "pending",
-        "token": token,
-        "created_at": now.isoformat(),
-        "source_ip": ip,
-    })
+    if same and same.get("status") == "active":
+        # Already confirmed and tracked: show the chart, don't email again.
+        return common.response(200, {
+            "user_id": same["user_id"], "status": "active", "email_sent": False,
+            "message": "This chart is already being tracked for this email. Alerts are active.",
+            **view,
+        })
+
+    if same:  # pending: reuse the record and resend the confirmation email
+        user_id, token = same["user_id"], same["token"]
+        users.update_item(
+            Key={"user_id": user_id},
+            UpdateExpression="SET natal_json = :n, engine_version = :v, #nm = :name, resent_at = :t",
+            ExpressionAttributeNames={"#nm": "name"},
+            ExpressionAttributeValues={":n": json.dumps(natal, separators=(",", ":")), ":v": natal["engine_version"],
+                                       ":name": inp["name"] or "", ":t": now.isoformat()},
+        )
+    else:
+        user_id = str(uuid.uuid4())
+        token = common.new_token()
+        users.put_item(Item={
+            "user_id": user_id,
+            "email": inp["email"],
+            "name": inp["name"] or "",
+            "birth": json.loads(json.dumps(inp), parse_float=str),
+            "natal_json": json.dumps(natal, separators=(",", ":")),
+            "engine_version": natal["engine_version"],
+            "status": "pending",
+            "token": token,
+            "created_at": now.isoformat(),
+            "source_ip": ip,
+        })
 
     base = common.api_base(event)
     unsub = common.unsubscribe_url(base, user_id, token)
     conf = common.confirm_url(base, user_id, token)
     upcoming = [Event(**{k: v for k, v in e.items() if k not in ("key", "id")}) for e in view["upcoming"]]
     subject, html_body, text = render_welcome(natal, view["transits"], upcoming, conf, unsub)
-    email_sent = True
+    email_sent, message = True, "Check your inbox (and Spam) and confirm your email to activate transit alerts."
     try:
         send_email(inp["email"], subject, html_body, text, unsub)
-    except Exception:  # noqa: BLE001 - registration still succeeds; user sees the chart
+    except Exception as exc:  # noqa: BLE001 - registration still succeeds; user sees the chart
         common.log.exception("welcome email failed")
         email_sent = False
+        if "not verified" in str(exc).lower():
+            message = ("Your chart is saved, but we couldn't email this address yet: the email service is in test mode "
+                       "and only sends to approved addresses. Please try again later.")
+        else:
+            message = "Your chart is saved, but the confirmation email couldn't be sent. Please try again in a few minutes."
 
-    return common.response(201, {
+    return common.response(201 if not same else 200, {
         "user_id": user_id,
         "status": "pending_confirmation",
         "email_sent": email_sent,
-        "message": "Check your inbox and confirm your email to activate transit alerts.",
+        "resent": bool(same),
+        "message": message,
         **view,
     })
+
+
+def _same_birth(stored: dict, inp: dict) -> bool:
+    try:
+        return (stored.get("date") == inp["date"] and str(stored.get("time", ""))[:5] == inp["time"][:5]
+                and abs(float(stored["latitude"]) - float(inp["latitude"])) < 0.01
+                and abs(float(stored["longitude"]) - float(inp["longitude"])) < 0.01
+                and stored.get("ayanamsa", "lahiri") == inp["ayanamsa"])
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 def preview_handler(event, _context):

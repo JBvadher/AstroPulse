@@ -38,6 +38,7 @@ export interface Blueprint {
   };
   upcoming: UpcomingEvent[];
   message?: string;
+  email_sent?: boolean;
 }
 
 async function post<T>(path: string, body: unknown): Promise<T> {
