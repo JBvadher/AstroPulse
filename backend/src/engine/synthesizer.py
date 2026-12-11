@@ -27,6 +27,7 @@ from .constants import (
 )
 from .jyotish_core import compact_natal, sign_dignity
 from . import email_templates as T
+from .deep_analysis import deep_blocks
 from .transit_scanner import Event, ordinal
 
 log = logging.getLogger(__name__)
@@ -250,6 +251,7 @@ def deterministic_report(event: Event, natal: dict) -> dict:
         "donts": donts[:4],
         "remedies": remedies,
         "tone": tone,
+        "deep": deep_blocks(event, natal),
     }
 
 
@@ -401,6 +403,8 @@ def report_to_markdown(event: Event, r: dict) -> str:
     lines += ["", "### 3. How it manifests"] + [f"- **{d['domain']}** ({d['houses']}): {d['text']}" for d in r["domains"]]
     t = r["timeline"]
     lines += ["", "### 4. Timeline & peak window", f"- **Begins:** {t['start']}", f"- **Peak:** {t['peak']}", f"- **Settles:** {t['end']}"]
+    for b in r.get("deep") or []:
+        lines += ["", f"### {b['title']}"] + [f"- {x}" for x in b["items"]]
     lines += ["", "### 5. Tactical do's"] + [f"- {x}" for x in r["dos"]]
     lines += ["", "### 6. Strict don'ts"] + [f"- {x}" for x in r["donts"]]
     lines += ["", "### 7. Remedial alignment"] + [f"- {x}" for x in r["remedies"]]

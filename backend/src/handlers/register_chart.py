@@ -110,7 +110,7 @@ def handler(event, _context):
     base = common.api_base(event)
     unsub = common.unsubscribe_url(base, user_id, token)
     conf = common.confirm_url(base, user_id, token)
-    upcoming = [Event(**{k: v for k, v in e.items() if k not in ("key", "id")}) for e in view["upcoming"]]
+    upcoming = [Event(**{k: v for k, v in e.items() if k not in ("key", "id", "analysis")}) for e in view["upcoming"]]
     subject, html_body, text = render_welcome(natal, view["transits"], upcoming, None if verified else conf, unsub)
     if verified:
         email_sent, message = True, "Chart saved and alerts are active. We emailed you its Natal Blueprint."

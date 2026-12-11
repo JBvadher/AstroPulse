@@ -101,3 +101,19 @@ def test_email_templates_are_well_formed():
         assert not s.bad, s.bad[:3]
     assert "1. Event header" in text and "7. Remedial" in text and "Unsubscribe" in digest
     assert all(d in code_html for d in "123456") and "123456 is your Astro Pulse code" in code_html
+
+
+def test_deep_analysis_blocks():
+    from engine.deep_analysis import _tara, deep_blocks
+
+    assert _tara(10, 4)[:2] == (22, "Kshema")      # Purva Phalguni -> Mrigashira
+    assert _tara(0, 0)[1] == "Janma" and _tara(0, 6)[1] == "Naidhana"
+    natal = build_natal_chart("1990-01-15", "10:30", 19.076, 72.8777, "Asia/Kolkata")
+    sky = Sky(datetime(2025, 3, 20, tzinfo=timezone.utc), datetime(2025, 4, 10, tzinfo=timezone.utc))
+    ingress = next(e for e in scan_user(natal, sky) if e.type == "ingress" and e.planet == "Saturn")
+    blocks = {b["title"]: b["items"] for b in deep_blocks(ingress, natal)}
+    moon = " ".join(blocks["Moon-based checks: Gochara, Vedha, Tara Bala"])
+    assert "8th from your Moon" in moon and "Murti Nirnaya" in moon          # Pisces is 8th from a Leo Moon
+    assert any("Pisces is ruled by Jupiter" in x for x in blocks["Natal promise and dispositor"])
+    assert "Double transit (Jupiter + Saturn)" in blocks and "Dasha linkage" in blocks
+    assert not any("th house" in x and ("3th" in x or "2th" in x) for x in blocks["Where Saturn looks from here (graha drishti)"])

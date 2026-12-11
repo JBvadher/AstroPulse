@@ -1,4 +1,4 @@
-import { Blueprint } from "../lib/api";
+import { Blueprint, EventAnalysis } from "../lib/api";
 import { Ashtakavarga } from "./Ashtakavarga";
 import { Kundli } from "./Kundli";
 
@@ -68,11 +68,37 @@ export function Results({ data }: { data: Blueprint }) {
           {upcoming.map((e) => (
             <li key={e.id}>
               <span className={`sev s${Math.min(10, e.severity)}`}>{e.severity}</span>
-              <div><b>{e.title}</b><br /><span className="muted">{fmt(e.exact_utc, tz)}</span><p>{e.summary}</p></div>
+              <div className="ev-body"><b>{e.title}</b><br /><span className="muted">{fmt(e.exact_utc, tz)}</span>
+                {e.analysis && <span className={`tone ${e.analysis.tone}`}>{e.analysis.tone}</span>}
+                <p>{e.summary}</p>
+                {e.analysis && <Analysis a={e.analysis} />}</div>
             </li>
           ))}
         </ul>
       </div>
     </div>
+  );
+}
+
+function Analysis({ a }: { a: EventAnalysis }) {
+  return (
+    <details className="analysis">
+      <summary>Full analysis for your chart</summary>
+      <div className="tl">
+        <div><span>Begins</span>{a.timeline.start}</div><div><span>Peak</span>{a.timeline.peak}</div><div><span>Settles</span>{a.timeline.end}</div>
+      </div>
+      <h4>Why it matters for your chart</h4>
+      <ul>{a.mechanics.map((m) => <li key={m}>{m}</li>)}</ul>
+      <h4>How it manifests</h4>
+      <ul>{a.domains.map((d) => <li key={d.domain}><b>{d.domain}</b> <span className="muted">({d.houses})</span>: {d.text}</li>)}</ul>
+      {a.deep.map((b) => (
+        <div key={b.title}><h4>{b.title}</h4><ul>{b.items.map((x) => <li key={x}>{x}</li>)}</ul></div>
+      ))}
+      <div className="three">
+        <div><h4 className="ok">Do</h4><ul>{a.dos.map((x) => <li key={x}>{x}</li>)}</ul></div>
+        <div><h4 className="bad">Avoid</h4><ul>{a.donts.map((x) => <li key={x}>{x}</li>)}</ul></div>
+        <div><h4 className="gold">Remedies</h4><ul>{a.remedies.map((x) => <li key={x}>{x}</li>)}</ul></div>
+      </div>
+    </details>
   );
 }
