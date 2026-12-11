@@ -132,3 +132,29 @@ def test_mime_has_one_click_unsubscribe():
     msg = mailer.build_mime("alerts@astro.example", "a@b.com", "Hi", "<p>x</p>", "x", "https://u/unsub")
     assert msg["List-Unsubscribe"] == "<https://u/unsub>"
     assert msg["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
+
+
+def test_reregister_pending_resends_instead_of_duplicating(aws):
+    first = json.loads(aws["register"].handler(api_event(BIRTH), None)["body"])
+    r = aws["register"].handler(api_event(BIRTH), None)
+    second = json.loads(r["body"])
+    assert r["statusCode"] == 200 and second["resent"] and second["user_id"] == first["user_id"]
+    assert len(aws["sent"]) == 2
+    items = aws["common"].users_table().scan()["Items"]
+    assert len(items) == 1
+
+
+def test_reregister_active_does_not_email(aws):
+    body = json.loads(aws["register"].handler(api_event(BIRTH), None)["body"])
+    tok = aws["common"].users_table().get_item(Key={"user_id": body["user_id"]})["Item"]["token"]
+    aws["unsub"].confirm_handler(api_event(method="GET", qs={"u": body["user_id"], "t": tok}), None)
+    r = json.loads(aws["register"].handler(api_event(BIRTH), None)["body"])
+    assert r["status"] == "active" and r["email_sent"] is False and len(aws["sent"]) == 1
+
+
+def test_unverified_recipient_reports_failure(aws, monkeypatch):
+    def reject(*a, **k):
+        raise Exception("MessageRejected: Email address is not verified. The following identities failed the check")
+    monkeypatch.setattr(aws["register"], "send_email", reject)
+    r = json.loads(aws["register"].handler(api_event(BIRTH), None)["body"])
+    assert r["email_sent"] is False and "couldn't email" in r["message"]
