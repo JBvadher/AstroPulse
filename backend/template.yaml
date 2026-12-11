@@ -37,6 +37,10 @@ Parameters:
     Default: "false"
     AllowedValues: ["true", "false"]
     Description: Set to true to log emails instead of sending them (useful before SES production access)
+  AdminEmails:
+    Type: String
+    Default: ""
+    Description: Comma-separated emails that can open the admin panel (kept out of the public repo)
 
 Conditions:
   HasAnthropicSecret: !Not [!Equals [!Ref AnthropicSecretArn, ""]]
@@ -52,6 +56,9 @@ Globals:
       Variables:
         USERS_TABLE: !Ref UsersTable
         ALERTS_TABLE: !Ref AlertsTable
+        LOGS_TABLE: !Ref LogsTable
+        ADMIN_EMAILS: !Ref AdminEmails
+        SES_CONFIGURATION_SET: !Ref EmailConfigSet
         SENDER_EMAIL: !Ref SenderEmail
         ALLOWED_ORIGIN: !Ref AllowedOrigin
         EMAIL_DRY_RUN: !Ref EmailDryRun
@@ -92,14 +99,74 @@ Resources:
       TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
       SSESpecification: { SSEEnabled: true }
 
+  LogsTable:  # email log, audit trail, worker runs (admin panel); items expire via TTL
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
+      SSESpecification: { SSEEnabled: true }
+
+  # ---------------------------------------------------------------- SES delivery feedback
+  EmailConfigSet:
+    Type: AWS::SES::ConfigurationSet
+    Properties:
+      Name: !Sub "${AWS::StackName}-emails"
+
+  EmailEventsTopic:
+    Type: AWS::SNS::Topic
+
+  EmailEventsTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref EmailEventsTopic]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ses.amazonaws.com }
+            Action: sns:Publish
+            Resource: !Ref EmailEventsTopic
+            Condition:
+              StringEquals: { "AWS:SourceAccount": !Ref "AWS::AccountId" }
+
+  EmailEventsDestination:
+    Type: AWS::SES::ConfigurationSetEventDestination
+    DependsOn: EmailEventsTopicPolicy
+    Properties:
+      ConfigurationSetName: !Ref EmailConfigSet
+      EventDestination:
+        Name: sns-feedback
+        Enabled: true
+        MatchingEventTypes: [send, reject, bounce, complaint, delivery, deliveryDelay, renderingFailure]
+        SnsDestination: { TopicARN: !Ref EmailEventsTopic }
+
+  SesEventsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers.ses_events.handler
+      MemorySize: 256
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref UsersTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref LogsTable }
+      Events:
+        Feedback:
+          Type: SNS
+          Properties: { Topic: !Ref EmailEventsTopic }
+
   # ---------------------------------------------------------------- API
   HttpApi:
     Type: AWS::Serverless::HttpApi
     Properties:
       CorsConfiguration:
         AllowOrigins: [!Ref AllowedOrigin, "http://localhost:5173"]
-        AllowMethods: [GET, POST, OPTIONS]
-        AllowHeaders: [content-type]
+        AllowMethods: [GET, POST, PATCH, DELETE, OPTIONS]
+        AllowHeaders: [content-type, authorization]
         MaxAge: 3600
       DefaultRouteSettings:
         ThrottlingBurstLimit: 20
@@ -112,6 +179,7 @@ Resources:
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref UsersTable }
         - DynamoDBCrudPolicy: { TableName: !Ref AlertsTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref LogsTable }
         - Statement:
             - Effect: Allow
               Action: [ses:SendEmail, ses:SendRawEmail]
@@ -149,6 +217,7 @@ Resources:
       MemorySize: 256
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref UsersTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref LogsTable }
       Events:
         UnsubGet:
           Type: HttpApi
@@ -164,10 +233,92 @@ Resources:
       MemorySize: 256
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref UsersTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref LogsTable }
       Events:
         Confirm:
           Type: HttpApi
           Properties: { ApiId: !Ref HttpApi, Path: /api/confirm, Method: GET }
+
+  AuthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers.auth.handler
+      MemorySize: 256
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref AlertsTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref LogsTable }
+        - Statement:
+            - Effect: Allow
+              Action: [ses:SendEmail, ses:SendRawEmail]
+              Resource: "*"
+      Events:
+        Start:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/auth/start, Method: POST }
+        Verify:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/auth/verify, Method: POST }
+        Logout:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/auth/logout, Method: POST }
+
+  AccountFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers.account.handler
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref UsersTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref AlertsTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref LogsTable }
+        - Statement:
+            - Effect: Allow
+              Action: [ses:SendEmail, ses:SendRawEmail]
+              Resource: "*"
+      Events:
+        Me:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/me, Method: GET }
+        ChartGet:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: "/api/me/charts/{id}", Method: GET }
+        ChartPatch:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: "/api/me/charts/{id}", Method: PATCH }
+        ChartDelete:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: "/api/me/charts/{id}", Method: DELETE }
+        EmailStart:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/me/email/start, Method: POST }
+        EmailVerify:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/me/email/verify, Method: POST }
+
+  AdminFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers.admin.handler
+      Environment:
+        Variables:
+          WORKER_FUNCTION_NAME: !Ref TransitWorkerFunction
+          MIN_SEVERITY: !Ref MinSeverity
+          LLM_PROVIDER: !Ref LlmProvider
+      Policies:
+        - DynamoDBReadPolicy: { TableName: !Ref UsersTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref AlertsTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref LogsTable }
+        - LambdaInvokePolicy: { FunctionName: !Ref TransitWorkerFunction }
+        - Statement:
+            - Effect: Allow
+              Action: ses:GetAccount
+              Resource: "*"
+      Events:
+        AdminGet:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: "/api/admin/{proxy+}", Method: GET }
+        AdminRun:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/admin/run-worker, Method: POST }
 
   # ---------------------------------------------------------------- worker
   TransitWorkerFunction:
@@ -188,6 +339,7 @@ Resources:
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref UsersTable }
         - DynamoDBCrudPolicy: { TableName: !Ref AlertsTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref LogsTable }
         - Statement:
             - Effect: Allow
               Action: [ses:SendEmail, ses:SendRawEmail]
@@ -218,3 +370,5 @@ Outputs:
     Value: !Ref UsersTable
   TransitWorkerName:
     Value: !Ref TransitWorkerFunction
+  LogsTableName:
+    Value: !Ref LogsTable

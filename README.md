@@ -52,7 +52,7 @@ backend/
   src/ephe/              Swiss Ephemeris data files
   tests/                 pytest suite (engine reference values + API/worker end-to-end with moto)
   dev_server.py          local API (preview + sky) with no AWS needed
-frontend/                Vite + React + TypeScript SPA (minimal UI; a design pass comes later)
+frontend/                Vite + React + TypeScript SPA: chart form, #/login, #/account, #/admin
 .github/workflows/       ci.yml, deploy-pages.yml, deploy-aws.yml (manual)
 ```
 
@@ -65,6 +65,21 @@ frontend/                Vite + React + TypeScript SPA (minimal UI; a design pas
 | GET | `/api/sky` | Current sidereal positions |
 | GET | `/api/confirm?u=&t=` | Double opt-in. Alerts start only after confirmation, which protects your SES reputation |
 | GET or POST | `/api/unsubscribe?u=&t=` | GET shows a confirmation page, so link scanners can't unsubscribe people. POST (form button or RFC 8058 one-click) unsubscribes |
+
+#### Accounts (passwordless) and admin
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/auth/start` | `{email}` emails a 6-digit code (valid 10 minutes, 5 tries) |
+| POST | `/api/auth/verify` | `{email, code}` returns `{token, email, is_admin}`. Send the token as `Authorization: Bearer …`. Sessions last 30 days (sliding) and are stored hashed |
+| POST | `/api/auth/logout` | Revokes the session |
+| GET | `/api/me` | Signed-in email and saved charts |
+| GET, PATCH, DELETE | `/api/me/charts/{id}` | Open, edit (name, alert threshold, pause/resume, birth date/time) or delete a chart |
+| POST | `/api/me/email/start`, `/api/me/email/verify` | Change the receiving email after proving the new address with a code; every chart moves to it |
+| GET | `/api/admin/overview`, `/subscribers`, `/subscribers/{id}`, `/emails`, `/email`, `/audit`, `/runs` | Admin panel data (session email must be in `AdminEmails`) |
+| POST | `/api/admin/run-worker` | Start a transit scan now |
+
+When a signed-in user registers a chart with their own email, it is active at once (they already proved the address). Every email (with its HTML, kept 400 days), every account action and every worker run is written to the logs table. SES delivery feedback (delivered, bounced, complaint, delayed) arrives through an SNS topic and updates the log; permanent bounces and spam complaints stop alerts to that address automatically.
 
 Protections: email validation, a per-IP rate limit (10 registrations an hour, 60 previews), a per-email rate limit, at most 5 charts per email, and API throttling (10 rps, burst 20).
 
@@ -137,6 +152,7 @@ Answer the prompts:
 | `LlmProvider` | `none` to start (built-in report writer), or `anthropic` / `bedrock`, see below |
 | `MinSeverity` | `5` (raise it for fewer emails, lower it for more) |
 | `EmailDryRun` | `true` logs emails instead of sending them, while waiting for SES production access |
+| `AdminEmails` | comma-separated emails that may open the admin panel (`#/admin` on the site). Keep it out of the repo |
 
 When it finishes, copy the **`ApiUrl`** output. Quick check:
 
@@ -184,6 +200,9 @@ The LLM is called **at most once per person per run**, and only when at least on
 | `ASTROPULSE_NODE_TYPE` | mean | `mean` or `true` lunar node |
 | `LLM_PROVIDER` / `LLM_MODEL` / `LLM_EFFORT` | none / claude-opus-5-5 / medium | Synthesis writer |
 | `EMAIL_DRY_RUN` | false | Log instead of send |
+| `ADMIN_EMAILS` | "" | Admin panel access |
+| `LOG_RETENTION_DAYS` / `LOG_EMAIL_HTML` | 400 / true | Email and audit log retention, and whether to keep each email's HTML |
+| `SESSION_DAYS` | 30 | Login session lifetime |
 
 Each user item can also carry its own `min_severity`.
 

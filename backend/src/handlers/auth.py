@@ -1,0 +1,153 @@
+"""Passwordless login with a 6-digit email code, and session tokens.
+
+POST /api/auth/start   {email}          -> emails a code (valid 10 min, 5 attempts)
+POST /api/auth/verify  {email, code}    -> {token, email, is_admin}
+POST /api/auth/logout                   -> revokes the session
+Sessions live 30 days (sliding) and are stored hashed.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import html
+import os
+import secrets
+import time
+
+from . import activity, common
+
+SESSION_DAYS = int(os.environ.get("SESSION_DAYS", "30"))
+OTP_TTL = 600
+OTP_MAX_ATTEMPTS = 5
+
+
+def admin_emails() -> set[str]:
+    return {e.strip().lower() for e in os.environ.get("ADMIN_EMAILS", "").split(",") if e.strip()}
+
+
+def is_admin(email: str) -> bool:
+    return email.lower() in admin_emails()
+
+
+def _h(s: str) -> str:
+    return hashlib.sha256(s.encode()).hexdigest()
+
+
+# --- one-time codes -------------------------------------------------------------
+
+def issue_code(email: str, purpose: str, ip: str, extra: dict | None = None) -> None:
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    common.alerts_table().put_item(Item={
+        "pk": f"otp#{email}", "sk": purpose, "code_hash": _h(f"{email}|{purpose}|{code}"),
+        "attempts": 0, "ttl": int(time.time()) + OTP_TTL, **(extra or {}),
+    })
+    title = "Your Astro Pulse login code" if purpose == "login" else "Confirm your new Astro Pulse email"
+    body = (f"<p style='font-size:15px'>Your code is</p><p style='font-size:34px;letter-spacing:8px;font-weight:bold;"
+            f"color:#3b2a6b'>{code}</p><p class='muted'>It expires in 10 minutes. If you didn't request it, ignore this email.</p>")
+    from engine.synthesizer import wrap_email
+    page = wrap_email(title, body, "Astro Pulse · Vedic transit alerts")
+    text = f"{title}\n\nYour code is {code}\nIt expires in 10 minutes. If you didn't request it, ignore this email."
+    activity.send_and_log(f"code_{purpose.split('#')[0]}", email, f"{code} is your Astro Pulse code", page, text,
+                          store_html=False)
+
+
+def check_code(email: str, purpose: str, code: str) -> dict | None:
+    t = common.alerts_table()
+    item = t.get_item(Key={"pk": f"otp#{email}", "sk": purpose}).get("Item")
+    if not item or int(item.get("ttl", 0)) < time.time():
+        return None
+    if int(item.get("attempts", 0)) >= OTP_MAX_ATTEMPTS:
+        return None
+    if not hmac.compare_digest(item["code_hash"], _h(f"{email}|{purpose}|{code.strip()}")):
+        t.update_item(Key={"pk": f"otp#{email}", "sk": purpose}, UpdateExpression="ADD attempts :one",
+                      ExpressionAttributeValues={":one": 1})
+        return None
+    t.delete_item(Key={"pk": f"otp#{email}", "sk": purpose})
+    return item
+
+
+# --- sessions ----------------------------------------------------------------------
+
+def create_session(email: str, ip: str) -> str:
+    token = secrets.token_urlsafe(32)
+    now = common.now_utc().isoformat()
+    common.alerts_table().put_item(Item={
+        "pk": f"session#{_h(token)}", "sk": "session", "email": email, "created_at": now, "last_seen": now,
+        "ip": ip, "ttl": int(time.time()) + SESSION_DAYS * 86400,
+    })
+    return token
+
+
+def _bearer(event: dict) -> str | None:
+    h = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
+    auth = h.get("authorization", "")
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    return None
+
+
+def session_from_event(event: dict) -> dict | None:
+    token = _bearer(event)
+    if not token or len(token) > 100:
+        return None
+    t = common.alerts_table()
+    key = {"pk": f"session#{_h(token)}", "sk": "session"}
+    item = t.get_item(Key=key).get("Item")
+    if not item or int(item.get("ttl", 0)) < time.time():
+        return None
+    # sliding expiry, at most once an hour
+    if time.time() - common.datetime.fromisoformat(item["last_seen"]).timestamp() > 3600:
+        t.update_item(Key=key, UpdateExpression="SET last_seen = :n, #t = :ttl", ExpressionAttributeNames={"#t": "ttl"},
+                      ExpressionAttributeValues={":n": common.now_utc().isoformat(),
+                                                 ":ttl": int(time.time()) + SESSION_DAYS * 86400})
+    item["_key"] = key
+    return item
+
+
+def require_session(event: dict):
+    s = session_from_event(event)
+    if not s:
+        return None, common.response(401, {"error": "Please log in again."})
+    return s, None
+
+
+# --- handlers ----------------------------------------------------------------------
+
+def handler(event, _context):
+    path = event.get("rawPath", "")
+    ip = common.client_ip(event)
+    if path.endswith("/logout"):
+        s = session_from_event(event)
+        if s:
+            common.alerts_table().delete_item(Key=s["_key"])
+            activity.audit("logout", s["email"], ip=ip)
+        return common.response(200, {"ok": True})
+    try:
+        data = common.parse_json_body(event)
+    except ValueError as exc:
+        return common.response(400, {"error": str(exc)})
+    email = str(data.get("email", "")).strip().lower()
+    if not common.EMAIL_RE.match(email):
+        return common.response(400, {"error": "Enter a valid email address."})
+
+    if path.endswith("/start"):
+        if common.rate_limited(f"otp-ip#{ip}", 20) or common.rate_limited(f"otp#{email}", 5):
+            activity.audit("rate_limited", email, ip=ip, route="auth/start")
+            return common.response(429, {"error": "Too many codes requested. Please wait a while."})
+        try:
+            issue_code(email, "login", ip)
+        except Exception:  # noqa: BLE001
+            common.log.exception("login code email failed")
+            return common.response(502, {"error": "We couldn't send the code to this address. Please check it and try again."})
+        activity.audit("login_code_sent", email, ip=ip)
+        return common.response(200, {"ok": True, "message": f"We emailed a 6-digit code to {html.escape(email)}."})
+
+    if path.endswith("/verify"):
+        if not check_code(email, "login", str(data.get("code", ""))):
+            activity.audit("login_failed", email, ip=ip)
+            return common.response(400, {"error": "That code is wrong or expired."})
+        token = create_session(email, ip)
+        activity.audit("login", email, ip=ip)
+        return common.response(200, {"token": token, "email": email, "is_admin": is_admin(email)})
+
+    return common.response(404, {"error": "Not found"})

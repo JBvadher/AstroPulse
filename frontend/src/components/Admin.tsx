@@ -1,0 +1,314 @@
+import { useEffect, useState } from "react";
+import { admin } from "../lib/api";
+
+type Tab = "overview" | "subscribers" | "emails" | "audit" | "runs";
+const dt = (iso?: string) => (iso ? new Date(iso.split("#")[0]).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "–");
+const KIND: Record<string, string> = {
+  welcome: "Welcome / blueprint", alert_digest: "Transit alert", code_login: "Login code", code_change: "Email-change code",
+};
+
+function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
+  const [data, setData] = useState<T | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const reload = () => { setErr(null); fn().then(setData).catch((e) => setErr(e.message)); };
+  useEffect(reload, deps); // eslint-disable-line react-hooks/exhaustive-deps
+  return { data, err, reload };
+}
+
+export function Admin() {
+  const [tab, setTab] = useState<Tab>("overview");
+  const [subId, setSubId] = useState<string | null>(null);
+  return (
+    <div className="admin">
+      <div className="card toolbar">
+        <h2>Admin panel</h2>
+        <div className="seg">
+          {(["overview", "subscribers", "emails", "audit", "runs"] as Tab[]).map((t) => (
+            <button key={t} className={tab === t ? "on" : ""} onClick={() => { setTab(t); setSubId(null); }}>
+              {{ overview: "Overview", subscribers: "Subscribers", emails: "Email log", audit: "Activity", runs: "Worker runs" }[t]}
+            </button>
+          ))}
+        </div>
+      </div>
+      {subId ? <SubscriberDetail id={subId} onBack={() => setSubId(null)} /> : (
+        <>
+          {tab === "overview" && <Overview />}
+          {tab === "subscribers" && <Subscribers onOpen={setSubId} />}
+          {tab === "emails" && <Emails />}
+          {tab === "audit" && <Audit />}
+          {tab === "runs" && <Runs />}
+        </>
+      )}
+    </div>
+  );
+}
+
+function Err({ err }: { err: string | null }) { return err ? <div className="notice warn">{err}</div> : null; }
+
+function Overview() {
+  const { data, err } = useLoad(admin.overview, []);
+  if (err) return <Err err={err} />;
+  if (!data) return <p className="muted center">Loading…</p>;
+  const t = data.totals, ses = data.ses, s30 = data.series_30d as any[];
+  const max = Math.max(1, ...s30.map((d) => d.emails));
+  const lastRun = data.recent_runs?.[0];
+  return (
+    <>
+      <div className="kpis">
+        <Kpi label="Charts tracked" value={t.charts} />
+        <Kpi label="People (unique emails)" value={t.unique_emails} />
+        <Kpi label="Alerts on" value={t.by_status.active ?? 0} />
+        <Kpi label="Waiting confirmation" value={t.by_status.pending ?? 0} />
+        <Kpi label="Paused / unsubscribed" value={(t.by_status.paused ?? 0) + (t.by_status.unsubscribed ?? 0)} />
+        <Kpi label="Bounced / spam" value={(t.by_status.bounced ?? 0) + (t.by_status.complaint ?? 0)} warn />
+        <Kpi label="Alert events sent (all time)" value={t.alerts_sent_all_time} />
+        <Kpi label="SES sent, last 24 h" value={`${ses.sent_last_24h ?? "?"} / ${ses.quota_24h ?? "?"}`} />
+      </div>
+      <div className="card">
+        <h3>Last 30 days</h3>
+        <div className="bars" role="img" aria-label="Emails per day, last 30 days">
+          {s30.map((d) => (
+            <div key={d.date} className="bar" title={`${d.date}: ${d.emails} emails (${d.alerts} alerts, ${d.failed} failed), ${d.signups} signups`}>
+              <span style={{ height: `${(d.emails / max) * 100}%` }} className={d.failed ? "has-fail" : ""} />
+              {d.signups > 0 && <i>{d.signups}</i>}
+            </div>
+          ))}
+        </div>
+        <p className="muted">Bars: emails per day (hover for details). Numbers above bars: new signups. Red tint: at least one failure.</p>
+        <div className="two">
+          <div>
+            <h4>Emails by type</h4>
+            <ul>{Object.entries(data.emails_30d.by_kind).map(([k, v]) => <li key={k}>{KIND[k] ?? k}: <b>{String(v)}</b></li>)}</ul>
+            <h4>Delivery status</h4>
+            <ul>{Object.entries(data.emails_30d.by_status).map(([k, v]) => <li key={k}>{k}: <b>{String(v)}</b></li>)}</ul>
+          </div>
+          <div>
+            <h4>Where subscribers were born</h4>
+            <ul>{data.top_countries.map(([c, n]: [string, number]) => <li key={c}>{c}: <b>{n}</b></li>)}</ul>
+          </div>
+        </div>
+      </div>
+      <div className="two">
+        <div className="card">
+          <h3>Email service (SES)</h3>
+          {ses.error ? <p className="notice warn">{ses.error}</p> : (
+            <ul>
+              <li>Production access: <b>{ses.production_access ? "yes" : "no (sandbox)"}</b></li>
+              <li>Sending enabled: <b>{ses.sending_enabled ? "yes" : "NO"}</b></li>
+              <li>Account health: <b>{ses.enforcement ?? "–"}</b></li>
+              <li>Max rate: {ses.max_rate}/s · daily quota {ses.quota_24h}</li>
+            </ul>
+          )}
+        </div>
+        <div className="card">
+          <h3>Scheduler</h3>
+          <p>Runs every 6 hours (00:00, 06:00, 12:00, 18:00 UTC).</p>
+          {lastRun ? <p>Last run {dt(lastRun.sk)}: {lastRun.users} charts checked, {lastRun.emails} emails, {lastRun.errors} errors, {lastRun.duration_s}s.</p>
+            : <p className="muted">No runs logged yet.</p>}
+          <p className="muted">Severity threshold {data.config.min_severity_default}/10 · writer: {data.config.llm_provider === "none" ? "built-in" : data.config.llm_provider}</p>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Kpi({ label, value, warn }: { label: string; value: unknown; warn?: boolean }) {
+  return <div className={`kpi ${warn && Number(value) > 0 ? "warn" : ""}`}><b>{String(value ?? 0)}</b><span>{label}</span></div>;
+}
+
+function Subscribers({ onOpen }: { onOpen: (id: string) => void }) {
+  const { data, err } = useLoad(admin.subscribers, []);
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState("");
+  if (err) return <Err err={err} />;
+  if (!data) return <p className="muted center">Loading…</p>;
+  const rows = data.subscribers.filter((s) =>
+    (!status || s.status === status) && (!q || `${s.email} ${s.name} ${s.birth?.place}`.toLowerCase().includes(q.toLowerCase())));
+  return (
+    <div className="card">
+      <div className="toolbar">
+        <h3>{rows.length} of {data.subscribers.length} charts</h3>
+        <div className="actions">
+          <input className="search" placeholder="Search email, name, place" value={q} onChange={(e) => setQ(e.target.value)} />
+          <select value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">All statuses</option>
+            {["active", "pending", "paused", "unsubscribed", "bounced", "complaint"].map((s) => <option key={s}>{s}</option>)}
+          </select>
+        </div>
+      </div>
+      <div className="scroll">
+        <table>
+          <thead><tr><th>Email</th><th>Name</th><th>Status</th><th>Born</th><th>Signed up</th><th>Alerts</th><th>Last alert</th></tr></thead>
+          <tbody>
+            {rows.map((s) => (
+              <tr key={s.user_id} className="click" onClick={() => onOpen(s.user_id)}>
+                <td>{s.email}</td><td>{s.name || "–"}</td><td><span className={`pill ${s.status}`}>{s.status}</span></td>
+                <td>{s.birth?.date} · {s.birth?.place}</td><td>{dt(s.created_at)}</td><td>{s.alerts_sent ?? 0}</td><td>{dt(s.last_alert_at)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function SubscriberDetail({ id, onBack }: { id: string; onBack: () => void }) {
+  const { data, err } = useLoad(() => admin.subscriber(id), [id]);
+  if (err) return <Err err={err} />;
+  if (!data) return <p className="muted center">Loading chart and computing upcoming alerts…</p>;
+  const s = data.subscriber;
+  return (
+    <>
+      <div className="card">
+        <button className="link" onClick={onBack}>← All subscribers</button>
+        <h3>{s.name || s.email} <span className={`pill ${s.status}`}>{s.status}</span></h3>
+        <ul>
+          <li>Email: <b>{s.email}</b></li>
+          <li>Born {s.birth?.date} {String(s.birth?.time).slice(0, 5)} at {s.birth?.place} ({data.natal.timezone})</li>
+          <li>Lagna {data.natal.lagna} · Moon {data.natal.moon} ({data.natal.moon_nakshatra})</li>
+          <li>Signed up {dt(s.created_at)} · confirmed {dt(s.confirmed_at)} · from IP {s.source_ip ?? "–"}</li>
+          <li>Alert threshold {s.min_severity ?? 5}/10 · alerts sent {s.alerts_sent ?? 0} · engine {s.engine_version}</li>
+        </ul>
+      </div>
+      <div className="card">
+        <h3>Email history</h3>
+        <EmailTable rows={data.email_history.map((h: any) => ({ ...h, pk: h.log_pk, to: s.email }))} />
+      </div>
+      <div className="card">
+        <h3>Alerts due in the next 30 days</h3>
+        <ul className="events">
+          {data.upcoming_alerts_30d.map((e: any) => (
+            <li key={e.id}><span className={`sev s${Math.min(10, e.severity)}`}>{e.severity}</span>
+              <div><b>{e.title}</b><br /><span className="muted">{dt(e.exact_utc)} · email goes out around {dt(e.alert_utc)}</span></div></li>
+          ))}
+        </ul>
+        {data.upcoming_alerts_30d.length === 0 && <p className="muted">Nothing above this chart's threshold.</p>}
+      </div>
+    </>
+  );
+}
+
+function EmailTable({ rows }: { rows: any[] }) {
+  const [preview, setPreview] = useState<{ html: string | null; email: any } | null>(null);
+  return (
+    <>
+      <div className="scroll">
+        <table>
+          <thead><tr><th>Sent</th><th>Type</th><th>To</th><th>Subject</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.sk}>
+                <td>{dt(r.sk)}</td><td>{KIND[r.kind] ?? r.kind}</td><td>{r.to}</td>
+                <td>{r.subject}{r.events && <div className="muted">{r.events.map((e: any) => e.title).join(" · ")}</div>}
+                  {r.error && <div className="muted bad">{r.error}</div>}</td>
+                <td><span className={`pill ${r.status}`}>{r.status}</span>{r.feedback && <div className="muted">{r.feedback}</div>}</td>
+                <td>{r.pk && r.kind !== "code_login" && r.kind !== "code_change" &&
+                  <button className="link" onClick={() => admin.email(r.pk, r.sk).then(setPreview)}>View</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {rows.length === 0 && <p className="muted">No emails in this period.</p>}
+      </div>
+      {preview && (
+        <div className="modal" onClick={() => setPreview(null)}>
+          <div className="modal-body" onClick={(e) => e.stopPropagation()}>
+            <div className="toolbar"><b>{preview.email.subject}</b><button className="secondary" onClick={() => setPreview(null)}>Close</button></div>
+            {preview.html ? <iframe title="Email preview" sandbox="" srcDoc={preview.html} /> : <p className="muted">The HTML of this email wasn't stored.</p>}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Emails() {
+  const [days, setDays] = useState(7);
+  const [kind, setKind] = useState("");
+  const { data, err } = useLoad(() => admin.emails(days, kind), [days, kind]);
+  return (
+    <div className="card">
+      <div className="toolbar">
+        <h3>Email log {data && `(${data.emails.length})`}</h3>
+        <div className="actions">
+          <select value={kind} onChange={(e) => setKind(e.target.value)}>
+            <option value="">All types</option>
+            {Object.entries(KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+          <DaysPicker days={days} setDays={setDays} />
+        </div>
+      </div>
+      <Err err={err} />
+      {data ? <EmailTable rows={data.emails} /> : !err && <p className="muted">Loading…</p>}
+      <p className="muted">Status updates (delivered, bounced, spam complaint, delayed) arrive from SES within minutes of sending.</p>
+    </div>
+  );
+}
+
+function DaysPicker({ days, setDays }: { days: number; setDays: (d: number) => void }) {
+  return (
+    <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
+      {[1, 7, 30, 90].map((d) => <option key={d} value={d}>Last {d} day{d > 1 ? "s" : ""}</option>)}
+    </select>
+  );
+}
+
+const AUDIT: Record<string, string> = {
+  signup: "New chart", chart_confirmed: "Confirmed email", login: "Logged in", login_code_sent: "Login code sent",
+  login_failed: "Wrong login code", logout: "Logged out", chart_updated: "Edited chart", chart_deleted: "Deleted chart",
+  email_changed: "Changed email", unsubscribed: "Unsubscribed", email_bounced: "Email bounced", email_complaint: "Marked as spam",
+  email_rejected: "Email rejected", rate_limited: "Rate limited", worker_triggered: "Ran worker manually",
+};
+
+function Audit() {
+  const [days, setDays] = useState(7);
+  const { data, err } = useLoad(() => admin.audit(days), [days]);
+  return (
+    <div className="card">
+      <div className="toolbar"><h3>Activity log {data && `(${data.audit.length})`}</h3><DaysPicker days={days} setDays={setDays} /></div>
+      <Err err={err} />
+      <div className="scroll">
+        <table>
+          <thead><tr><th>When</th><th>What</th><th>Who</th><th>IP</th><th>Details</th></tr></thead>
+          <tbody>
+            {(data?.audit ?? []).map((a) => (
+              <tr key={a.sk}><td>{dt(a.sk)}</td><td>{AUDIT[a.kind] ?? a.kind}</td><td>{a.email ?? "–"}</td><td>{a.ip ?? "–"}</td>
+                <td className="muted">{a.details ? Object.entries(a.details).map(([k, v]) => `${k}: ${v}`).join(", ") : ""}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function Runs() {
+  const { data, err, reload } = useLoad(admin.runs, []);
+  const [msg, setMsg] = useState<string | null>(null);
+  return (
+    <div className="card">
+      <div className="toolbar">
+        <h3>Transit worker runs</h3>
+        <div className="actions">
+          <button className="secondary" onClick={reload}>Refresh</button>
+          <button onClick={() => { if (confirm("Run the transit scan for every subscriber now? Due alerts will be emailed.")) admin.runWorker().then((r) => setMsg(r.message)).catch((e) => setMsg(e.message)); }}>Run now</button>
+        </div>
+      </div>
+      {msg && <div className="notice">{msg}</div>}
+      <Err err={err} />
+      <div className="scroll">
+        <table>
+          <thead><tr><th>Started</th><th>Charts checked</th><th>Emails</th><th>Events</th><th>Errors</th><th>Deferred</th><th>Duration</th></tr></thead>
+          <tbody>
+            {(data?.runs ?? []).map((r) => (
+              <tr key={r.sk}><td>{dt(r.sk)}</td><td>{r.users}</td><td>{r.emails}</td><td>{r.events}</td>
+                <td className={r.errors ? "bad" : ""} title={(r.error_details ?? []).join("\n")}>{r.errors}</td><td>{r.deferred}</td><td>{r.duration_s}s</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {(data?.runs ?? []).some((r) => r.errors > 0) && <p className="muted">Hover an error count to see which charts failed and why; full traces are in CloudWatch logs.</p>}
+    </div>
+  );
+}

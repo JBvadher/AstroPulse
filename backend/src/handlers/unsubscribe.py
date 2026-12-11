@@ -6,7 +6,7 @@ from __future__ import annotations
 import html
 import hmac
 
-from . import common
+from . import activity, common
 
 
 def _load(params: dict):
@@ -39,6 +39,7 @@ def handler(event, _context):
         ExpressionAttributeNames={"#s": "status"},
         ExpressionAttributeValues={":s": "unsubscribed", ":t": common.now_utc().isoformat()},
     )
+    activity.audit("unsubscribed", item["email"], item["user_id"], common.client_ip(event))
     return common.html_page("You're unsubscribed", "<p>You will no longer receive Astro Pulse transit alerts for this chart.</p>")
 
 
@@ -54,5 +55,7 @@ def confirm_handler(event, _context):
         ExpressionAttributeNames={"#s": "status"},
         ExpressionAttributeValues={":s": "active", ":t": common.now_utc().isoformat()},
     )
+    if item.get("status") != "active":
+        activity.audit("chart_confirmed", item["email"], item["user_id"], common.client_ip(event), via="link")
     return common.html_page("Alerts activated ✨",
                             "<p>Your chart is now being tracked. You'll receive an email whenever a significant transit is about to activate it.</p>")

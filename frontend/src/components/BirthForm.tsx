@@ -1,20 +1,27 @@
 import { useEffect, useRef, useState } from "react";
-import { BirthInput, Place, searchPlaces } from "../lib/api";
+import { BirthInput, ChartSummary, Place, chartToInput, searchPlaces } from "../lib/api";
 
 interface Props {
   busy: boolean;
   onSubmit: (input: BirthInput, mode: "preview" | "register") => void;
+  initial?: BirthInput | null;
+  sessionEmail?: string | null;
+  saved?: ChartSummary[];
+  onPick?: (input: BirthInput) => void;
 }
 
-export function BirthForm({ busy, onSubmit }: Props) {
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [date, setDate] = useState("");
-  const [time, setTime] = useState("");
-  const [placeQuery, setPlaceQuery] = useState("");
-  const [place, setPlace] = useState<Place | null>(null);
+const placeFrom = (b?: BirthInput | null): Place | null =>
+  b?.place && b.latitude != null && b.longitude != null ? { label: b.place, lat: Number(b.latitude), lon: Number(b.longitude) } : null;
+
+export function BirthForm({ busy, onSubmit, initial, sessionEmail, saved = [], onPick }: Props) {
+  const [name, setName] = useState(initial?.name ?? "");
+  const [email, setEmail] = useState(sessionEmail ?? "");
+  const [date, setDate] = useState(initial?.date ?? "");
+  const [time, setTime] = useState(initial?.time ?? "");
+  const [placeQuery, setPlaceQuery] = useState(initial?.place ?? "");
+  const [place, setPlace] = useState<Place | null>(placeFrom(initial));
   const [options, setOptions] = useState<Place[]>([]);
-  const [ayanamsa, setAyanamsa] = useState("lahiri");
+  const [ayanamsa, setAyanamsa] = useState(initial?.ayanamsa ?? "lahiri");
   const ctrl = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -32,7 +39,7 @@ export function BirthForm({ busy, onSubmit }: Props) {
   }, [placeQuery, place]);
 
   const input = (): BirthInput => ({
-    name, email, date, time: time.length === 5 ? `${time}:00` : time, ayanamsa,
+    name, email: sessionEmail ?? email, date, time: time.length === 5 ? `${time}:00` : time, ayanamsa,
     place: place?.label ?? placeQuery,
     ...(place ? { latitude: place.lat, longitude: place.lon } : {}),
   });
@@ -40,9 +47,20 @@ export function BirthForm({ busy, onSubmit }: Props) {
   return (
     <form className="card form" onSubmit={(e) => { e.preventDefault(); onSubmit(input(), "register"); }}>
       <h2>Your birth details</h2>
-      <label>Full name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="Optional" /></label>
+      {saved.length > 0 && onPick && (
+        <div className="chips">
+          <span className="muted">Your saved charts:</span>
+          {saved.map((c) => (
+            <button type="button" key={c.user_id} className="chip" onClick={() => onPick(chartToInput(c))}>
+              {c.name || c.birth.place || c.birth.date}
+            </button>
+          ))}
+        </div>
+      )}
+      {initial && saved.length === 0 && <p className="muted">Filled in from your last visit on this device.</p>}
+      <label>Full name<input name="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Optional" /></label>
       <div className="row">
-        <label>Date of birth<input type="date" required value={date} onChange={(e) => setDate(e.target.value)} /></label>
+        <label>Date of birth<input type="date" name="bday" autoComplete="bday" required value={date} onChange={(e) => setDate(e.target.value)} /></label>
         <label>Exact time<input type="time" step={1} required value={time} onChange={(e) => setTime(e.target.value)} /></label>
       </div>
       <label className="place">Place of birth
@@ -65,11 +83,16 @@ export function BirthForm({ busy, onSubmit }: Props) {
           <option value="krishnamurti">Krishnamurti (KP)</option>
         </select>
       </label>
-      <label>Email for transit alerts<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></label>
+      {sessionEmail ? (
+        <p className="muted">Alerts go to <b>{sessionEmail}</b> (you're signed in, so no confirmation email is needed). Change it under My account.</p>
+      ) : (
+        <label>Email for transit alerts<input type="email" name="email" autoComplete="email" value={email}
+          onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></label>
+      )}
       <div className="actions">
         <button type="button" className="secondary" disabled={busy || !date || !time || !placeQuery}
           onClick={() => onSubmit(input(), "preview")}>Preview my chart</button>
-        <button type="submit" disabled={busy || !email}>Start tracking & email me</button>
+        <button type="submit" disabled={busy || !(email || sessionEmail)}>{sessionEmail ? "Save & track this chart" : "Start tracking & email me"}</button>
       </div>
     </form>
   );

@@ -20,11 +20,10 @@ from datetime import datetime, timedelta
 from boto3.dynamodb.conditions import Attr, Key
 
 from engine.jyotish_core import ENGINE_VERSION
-from engine.mailer import send_email
 from engine.synthesizer import render_digest
 from engine.transit_scanner import Event, Sky, filter_due, scan_user
 
-from . import common
+from . import activity, common
 from .charts import natal_from_birth
 
 RUN_INTERVAL = timedelta(hours=float(os.environ.get("RUN_INTERVAL_HOURS", "6")))
@@ -101,19 +100,26 @@ def process_user(user: dict, skies: dict, now: datetime) -> dict:
     batch = fresh[:MAX_EVENTS_PER_EMAIL]  # remaining ones go out next run
     unsub = common.unsubscribe_url(common.api_base(), user["user_id"], user["token"])
     subject, html_body, text, writer = render_digest(natal, batch, unsub)
-    msg_id = send_email(user["email"], subject, html_body, text, unsub)
+    msg_id = activity.send_and_log("alert_digest", user["email"], subject, html_body, text, unsub,
+                                   user_id=user["user_id"], events=batch, writer=writer)
     for e in batch:
         record_sent(user["user_id"], e, msg_id)
+    common.users_table().update_item(
+        Key={"user_id": user["user_id"]},
+        UpdateExpression="SET last_alert_at = :t ADD alerts_sent :n",
+        ExpressionAttributeValues={":t": common.now_utc().isoformat(), ":n": len(batch)},
+    )
     return {"user": user["user_id"], "sent": len(batch), "writer": writer}
 
 
 def handler(event, context):
     started = time.time()
-    now = common.now_utc()
+    started_at = now = common.now_utc()
     if isinstance(event, dict) and event.get("now"):  # manual backfill / testing
         now = datetime.fromisoformat(event["now"])
     skies: dict = {}
     stats = {"users": 0, "emails": 0, "events": 0, "errors": 0, "deferred": 0}
+    errors: list[str] = []
     for user in iter_active_users():
         if time.time() - started > TIME_BUDGET_SECONDS:
             stats["deferred"] += 1  # picked up next run; events stay "due" for 36h
@@ -124,8 +130,12 @@ def handler(event, context):
             if r["sent"]:
                 stats["emails"] += 1
                 stats["events"] += r["sent"]
-        except Exception:  # noqa: BLE001 - one bad user must not stop the batch
+        except Exception as exc:  # noqa: BLE001 - one bad user must not stop the batch
             stats["errors"] += 1
+            errors.append(f"{user.get('user_id')}: {type(exc).__name__}: {str(exc)[:200]}")
             common.log.exception("failed processing user %s", user.get("user_id"))
     common.log.info("transit run %s", json.dumps(stats))
+    if now != started_at:
+        stats["as_of"] = now.isoformat()
+    activity.log_run(stats, started_at.isoformat(), time.time() - started, errors)
     return stats
