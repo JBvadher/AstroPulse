@@ -91,6 +91,23 @@ def test_open_window_reads_as_now(readings):
     assert all(lifeareas.span(w).startswith("now to ") for w in rows)
 
 
+def test_right_now_line_and_open_window_tell_one_story(readings):
+    """A slow chapter with a strong window running inside it must be said in one line, not as two claims that seem to
+    contradict each other, and the 'next window' line then points to a future window."""
+    seen_open = False
+    for areas in readings.values():
+        for r in areas.values():
+            now = next(x for x in r["summary"] if x.startswith("Right now"))
+            nxt = [x for x in r["summary"] if x.startswith("Next ")]
+            if r["windows"] and r["windows"][0]["open_now"]:
+                seen_open = True
+                assert "is open now" in now
+                if "slow" in now.split(":")[1] or "testing" in now.split(":")[1]:
+                    assert " overall" in now and ", but a shorter window" in now
+            assert all("now to" not in x for x in nxt), nxt
+    assert seen_open  # the sample charts include an open window, so this test really checks it
+
+
 def test_readings_are_deterministic(natals):
     n = natals["delhi_2001"]
     assert json.dumps(lifeareas.readings(n, NOW), sort_keys=True) == json.dumps(lifeareas.readings(n, NOW), sort_keys=True)
