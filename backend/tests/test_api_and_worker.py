@@ -405,3 +405,39 @@ def test_push_keys_subscribe_and_send(aws, monkeypatch):
     assert json.loads(calls[0][0][1])["title"] == "Saturn enters Pisces"
     pay.handler(api_event({"endpoint": sub["endpoint"]}, path="/api/push/unsubscribe", token=tok), None)
     assert push.subscriptions("asha@example.com") == []
+
+
+def test_admin_free_access_for_friends(aws):
+    reg(aws, email="friend@example.com", plan="free")
+    admin_tok = login(aws, "boss@example.com")["token"]
+    ev = lambda body=None, method="GET": api_event(body, method=method, path="/api/admin/access", token=admin_tok)
+    people = json.loads(aws["admin"].handler(ev(), None)["body"])["people"]
+    assert {"email": "friend@example.com", "level": "free"}.items() <= next(p for p in people if p["email"] == "friend@example.com").items()
+    r = aws["admin"].handler(ev({"emails": ["friend@example.com", "Aunt@Example.com"], "free": True}, "POST"), None)
+    assert r["statusCode"] == 200
+    assert aws["plans"].get_plan("friend@example.com")["level"] == "premium"
+    assert aws["plans"].get_plan("aunt@example.com")["comp"] is True  # works before they sign up
+    people = {p["email"]: p for p in json.loads(aws["admin"].handler(ev(), None)["body"])["people"]}
+    assert people["aunt@example.com"]["comp"] and people["friend@example.com"]["level"] == "premium"
+    aws["admin"].handler(ev({"emails": ["friend@example.com"], "free": False}, "POST"), None)
+    assert aws["plans"].get_plan("friend@example.com")["level"] == "free"
+    assert aws["admin"].handler(ev({"emails": ["not-an-email"], "free": True}, "POST"), None)["statusCode"] == 400
+    user_tok = login(aws, "friend@example.com")["token"]
+    assert aws["admin"].handler(api_event({"emails": ["x@y.com"]}, path="/api/admin/access", token=user_tok), None)["statusCode"] == 403
+
+
+def test_pro_renewal_reminder(aws):
+    from datetime import timedelta
+    aws["plans"].grant("asha@example.com", "premium", "pay_r1", 15100, "test")
+    until = datetime.fromisoformat(aws["plans"].get_plan("asha@example.com")["premium_until"])
+    day = until - timedelta(days=3)
+    n = len(aws["sent"])
+    stats = aws["worker"].handler({"now": day.isoformat()}, None)
+    assert stats["pro_reminders"] == 1 and aws["sent"][-1][0] == "asha@example.com" and "Pro" in aws["sent"][-1][1]
+    assert aws["worker"].handler({"now": day.isoformat()}, None)["pro_reminders"] == 0  # once only
+    # an extended pass skips the stale reminder
+    aws["plans"].grant("bob@example.com", "premium", "pay_b1", 15100, "test")
+    u1 = datetime.fromisoformat(aws["plans"].get_plan("bob@example.com")["premium_until"])
+    aws["plans"].grant("bob@example.com", "premium", "pay_b2", 15100, "test")
+    assert aws["worker"].handler({"now": (u1 - timedelta(days=3)).isoformat()}, None)["pro_reminders"] == 0
+    assert len([s for s in aws["sent"][n:] if s[0] == "bob@example.com"]) == 0

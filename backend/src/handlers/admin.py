@@ -8,6 +8,8 @@ GET  /api/admin/email?pk=&sk=       one logged email incl. the exact HTML that w
 GET  /api/admin/audit?days=7        signups, logins, confirmations, changes, unsubscribes, bounces, errors
 GET  /api/admin/runs                last 60 transit-worker runs
 POST /api/admin/run-worker          trigger a worker run now
+GET  /api/admin/access              everyone (unique emails) with their plan, plus the free-access list
+POST /api/admin/access {emails, free}  give or remove free full access (friends and family)
 """
 from __future__ import annotations
 
@@ -20,7 +22,7 @@ from datetime import timedelta
 
 from boto3.dynamodb.conditions import Key
 
-from . import activity, auth, common
+from . import activity, auth, common, plans
 from .account import summary
 from .charts import upcoming_events
 
@@ -131,6 +133,27 @@ def handler(event, _context):
 
     if path == "/api/admin/overview":
         return common.response(200, overview())
+
+    if path == "/api/admin/access" and method == "GET":
+        users = _scan_users("email, #s, #n")
+        charts = Counter(u["email"] for u in users if u.get("email"))
+        comps = set(plans.comp_emails())
+        people = []
+        for email in sorted(set(charts) | comps):
+            p = plans.get_plan(email)
+            people.append({"email": email, "charts": charts.get(email, 0), "level": p["level"], "comp": email in comps,
+                           "admin": bool(p.get("admin")), "premium_until": p.get("premium_until"), "basic": p.get("basic")})
+        return common.response(200, {"people": people})
+
+    if path == "/api/admin/access" and method == "POST":
+        data = common.parse_json_body(event)
+        emails = [str(e).strip().lower() for e in (data.get("emails") or []) if str(e).strip()]
+        bad = [e for e in emails if not common.EMAIL_RE.match(e)]
+        if not emails or bad or len(emails) > 200:
+            return common.response(400, {"error": f"Check these emails: {', '.join(bad[:5])}" if bad else "Add at least one email."})
+        for e in emails:
+            plans.set_comp(e, bool(data.get("free", True)), session["email"])
+        return common.response(200, {"ok": True, "changed": len(emails)})
 
     if path == "/api/admin/subscribers":
         users = _scan_users("user_id, email, #n, #s, created_at, confirmed_at, birth, min_severity, alerts_sent, "

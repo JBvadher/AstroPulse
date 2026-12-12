@@ -4,7 +4,8 @@ basic   (₹51, one-time): every transit report, alert emails and push on/off, f
 premium (₹151, 30 days): everything in basic plus the Ask Astro Pulse chat.
 
 One record per email in the alerts table: pk=plan#<email>, sk=plan.
-Admins always have premium.
+Admins always have premium. Admins can also give anyone free full access ("comp"), e.g. friends and
+family; those emails are listed under pk=comp#list so the admin panel can show them.
 """
 from __future__ import annotations
 
@@ -28,6 +29,8 @@ def get_plan(email: str | None) -> dict:
     if auth.is_admin(email):
         return {"level": "premium", "basic": True, "premium_until": None, "admin": True}
     item = common.alerts_table().get_item(Key=_key(email)).get("Item") or {}
+    if item.get("comp"):
+        return {"level": "premium", "basic": True, "premium_until": None, "comp": True}
     until = item.get("premium_until")
     premium = bool(until and datetime.fromisoformat(until) > common.now_utc())
     basic = bool(item.get("basic")) or premium
@@ -57,9 +60,56 @@ def grant(email: str, plan: str, payment_id: str, amount: int, via: str) -> dict
     else:
         cur = (t.get_item(Key=_key(email)).get("Item") or {}).get("premium_until")
         start = max(common.now_utc(), datetime.fromisoformat(cur)) if cur else common.now_utc()
-        until = (start + timedelta(days=PREMIUM_DAYS)).astimezone(timezone.utc).isoformat()
+        until_dt = (start + timedelta(days=PREMIUM_DAYS)).astimezone(timezone.utc)
+        until = until_dt.isoformat()
         t.update_item(Key=_key(email), UpdateExpression="SET premium_until = :u, basic = :t",
                       ExpressionAttributeValues={":u": until, ":t": True})
+        # renewal reminder 3 days before the pass ends (the worker sends it; stale ones are skipped)
+        t.put_item(Item={"pk": f"remind#{(until_dt - timedelta(days=3)).date().isoformat()}", "sk": email, "until": until,
+                         "ttl": int((until_dt + timedelta(days=7)).timestamp())})
     from . import activity
     activity.audit("payment", email, None, None, plan=plan, amount=amount, payment_id=payment_id, via=via)
     return get_plan(email)
+
+
+def set_comp(email: str, on: bool, by: str) -> None:
+    """Give (or take back) free full access for an email, without touching anything they paid for."""
+    email = email.strip().lower()
+    t = common.alerts_table()
+    if on:
+        t.update_item(Key=_key(email), UpdateExpression="SET comp = :t, comp_by = :b, comp_at = :n",
+                      ExpressionAttributeValues={":t": True, ":b": by, ":n": common.now_utc().isoformat()})
+        t.put_item(Item={"pk": "comp#list", "sk": email, "by": by, "at": common.now_utc().isoformat()})
+    else:
+        t.update_item(Key=_key(email), UpdateExpression="REMOVE comp, comp_by, comp_at")
+        t.delete_item(Key={"pk": "comp#list", "sk": email})
+    from . import activity
+    activity.audit("free_access_on" if on else "free_access_off", email, None, None, by=by)
+
+
+def comp_emails() -> list[str]:
+    from boto3.dynamodb.conditions import Key
+    t = common.alerts_table()
+    kw = {"KeyConditionExpression": Key("pk").eq("comp#list")}
+    out = []
+    while True:
+        page = t.query(**kw)
+        out += [i["sk"] for i in page.get("Items", [])]
+        if "LastEvaluatedKey" not in page:
+            return out
+        kw["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
+def due_reminders(today) -> list[dict]:
+    """Pro passes ending in about 3 days whose owner hasn't extended them. Removes each reminder it returns."""
+    from boto3.dynamodb.conditions import Key
+    t = common.alerts_table()
+    out = []
+    for day in (today - timedelta(days=1), today):  # also catch a day the worker missed
+        for item in t.query(KeyConditionExpression=Key("pk").eq(f"remind#{day.isoformat()}")).get("Items", []):
+            t.delete_item(Key={"pk": item["pk"], "sk": item["sk"]})
+            cur = (t.get_item(Key=_key(item["sk"])).get("Item") or {})
+            if cur.get("comp") or cur.get("premium_until") != item.get("until"):
+                continue  # extended, or given free access since
+            out.append({"email": item["sk"], "until": item["until"]})
+    return out

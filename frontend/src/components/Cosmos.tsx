@@ -339,7 +339,6 @@ export function FactTicker({ items }: { items: string[] }) {
     <div className="fact" aria-live="polite">
       <span className="fact-tag">Did you know</span>
       <span key={i} className="fact-text">{items[i]}</span>
-      <button className="link" onClick={() => setI((i + 1) % items.length)} aria-label="Next fact">Next</button>
     </div>
   );
 }

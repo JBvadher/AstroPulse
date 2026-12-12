@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Level } from "../lib/api";
 import { go, useSession } from "../lib/hooks";
-import { PLAN_COPY, atLeast, buy, usePlan } from "../lib/plan";
+import { PLAN_COPY, atLeast, buy, openPlans, usePlan } from "../lib/plan";
 
 const FEATURES = {
   basic: [
@@ -24,7 +24,7 @@ export function Plans({ title = "Go deeper with your chart", compact = false }: 
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const level: Level = plan?.level ?? "free";
-  if (plan?.admin) return null;
+  if (plan?.admin || plan?.comp) return null;
   if (atLeast(level, "premium") && compact) return null;
 
   async function get(p: "basic" | "premium") {
@@ -58,29 +58,22 @@ export function Plans({ title = "Go deeper with your chart", compact = false }: 
         })}
       </div>
       {msg && <div className="notice">{msg}</div>}
+      <button className="link compare-link" onClick={openPlans}>Compare every feature →</button>
       <p className="muted plan-fine">Secure payment by Razorpay: UPI, cards, net banking and wallets. Pro is a 30-day pass, with no automatic renewal.</p>
     </div>
   );
 }
 
-/** Small lock shown in place of paid content. */
+/** Small lock shown in place of paid content. The button opens the plans page to compare both plans. */
 export function Locked({ what, need = "basic" }: { what: string; need?: "basic" | "premium" }) {
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const session = useSession();
   return (
     <div className="locked">
       <span className="lock-ic" aria-hidden="true">🔒</span>
       <div>
         <b>{what}</b>
-        <p className="muted">Unlock with {PLAN_COPY[need].name} for {PLAN_COPY[need].price} {PLAN_COPY[need].per}.</p>
-        {err && <p className="bad">{err}</p>}
+        <p className="muted">Included in {PLAN_COPY[need].name} ({PLAN_COPY[need].price} {PLAN_COPY[need].per}){need === "basic" ? " and Pro" : ""}.</p>
       </div>
-      <button className="cta small" disabled={busy} onClick={async () => {
-        if (!session) { go("/login"); return; }
-        setBusy(true); setErr(null);
-        try { await buy(need); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
-      }}>{busy ? "Opening…" : `Unlock · ${PLAN_COPY[need].price}`}</button>
+      <button className="cta small" onClick={openPlans}>See plans</button>
     </div>
   );
 }

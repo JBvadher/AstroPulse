@@ -5,12 +5,12 @@ import { FactTicker, Modal, OrbitLoader, Rotator, Starfield, ZodiacWheel, useRev
 import { BirthForm } from "./components/BirthForm";
 import { Login } from "./components/Login";
 import { Results } from "./components/Results";
-import { Locked } from "./components/Plans";
 import {
   API_URL, BirthInput, Blueprint, ChartSummary, chartToInput, getMe, getMyChart, getSession, lastBirth, previewChart, registerChart,
   rememberBirth, updateChart,
 } from "./lib/api";
-import { atLeast, usePlan } from "./lib/plan";
+import { atLeast, openPlans, usePlan } from "./lib/plan";
+import { PlansPage } from "./components/PlansPage";
 import { canInstall, captureInstall, install } from "./lib/push";
 import { PushButton } from "./components/PushButton";
 import { go, useRoute, useSession } from "./lib/hooks";
@@ -39,7 +39,7 @@ export default function App() {
     document.body.dataset.route = isPrivate ? "private" : "home";
     let robots = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
     if (robots) robots.content = isPrivate ? "noindex, nofollow" : "index, follow, max-image-preview:large";
-    document.title = { "/login": "Log in – Astro Pulse", "/account": "My account – Astro Pulse", "/admin": "Admin – Astro Pulse" }[route]
+    document.title = { "/login": "Log in – Astro Pulse", "/account": "My account – Astro Pulse", "/admin": "Admin – Astro Pulse", "/plans": "Plans – Astro Pulse" }[route]
       ?? "Astro Pulse – Vedic Transit Alerts for Your Exact Birth Chart";
   }, [route, isPrivate]);
 
@@ -65,7 +65,9 @@ export default function App() {
       {route === "/login" && <Login />}
       {route === "/account" && (session ? <Account /> : <Login next="/account" />)}
       {route === "/admin" && (session ? (session.is_admin ? <Admin /> : <div className="notice warn">This page is for admins only.</div>) : <Login next="/admin" />)}
-      {!isPrivate && <Home signedIn={session?.email ?? null} formOpen={formOpen} setFormOpen={setFormOpen} cta={cta} />}
+      {route === "/plans" && <PlansPage />}
+      {/* Home stays mounted behind the plans page so an open chart is still there when you come back. */}
+      {!isPrivate && <div hidden={route === "/plans"}><Home signedIn={session?.email ?? null} formOpen={formOpen} setFormOpen={setFormOpen} cta={cta} /></div>}
     </main>
     </>
   );
@@ -163,75 +165,83 @@ function Home({ signedIn, formOpen, setFormOpen, cta }: { signedIn: string | nul
       <div ref={resultsRef} className="anchor" />
       {data && source && (
         <Results data={data} greet actions={
-          <SaveTrack source={source} saved={saved} onOpen={openSaved}
-            onSaved={(c, msg) => { setData((d) => d && { ...d, message: msg }); if (c) setSource({ kind: "saved", chart: c }); refreshSaved(); }} />
+          <AlertsCard source={source} saved={saved} onOpen={openSaved}
+            onSaved={(c) => { if (c) setSource({ kind: "saved", chart: c }); refreshSaved(); }} />
         } />
       )}
     </>
   );
 }
 
-/** Save to the account, then a single alerts on/off switch (a paid feature) and phone notifications. */
-function SaveTrack({ source, saved, onOpen, onSaved }: {
-  source: Source; saved: ChartSummary[]; onOpen: (c: ChartSummary) => void; onSaved: (c: ChartSummary | null, message: string) => void;
+/** End of the reading: one alerts on/off switch (a paid feature), phone notifications, and saving the chart. */
+function AlertsCard({ source, saved, onOpen, onSaved }: {
+  source: Source; saved: ChartSummary[]; onOpen: (c: ChartSummary) => void; onSaved: (c: ChartSummary | null) => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const plan = usePlan();
   const paid = atLeast(plan?.level, "basic");
   const chart = source.kind === "saved" ? source.chart : null;
+  const on = chart?.status === "active";
 
   async function save() {
-    if (source.kind !== "preview") return;
-    setBusy(true); setErr(null);
-    try {
-      const r = await registerChart(source.input);
-      const me = await getMe();
-      onSaved(me.charts.find((c) => c.user_id === r.user_id) ?? null, r.message ?? "Saved to your account.");
-    } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
+    if (source.kind !== "preview") return null;
+    const r = await registerChart(source.input);
+    const me = await getMe();
+    const c = me.charts.find((x) => x.user_id === r.user_id) ?? null;
+    onSaved(c);
+    return { c, message: r.message };
   }
-  async function toggle(on: boolean) {
-    if (!chart) return;
-    setBusy(true); setErr(null);
+  async function toggle(next: boolean) {
+    if (!paid) { openPlans(); return; }
+    setBusy(true); setMsg(null);
     try {
-      const r = await updateChart(chart.user_id, { status: on ? "active" : "paused" });
-      onSaved(r.chart, on ? "Alerts are on. We'll email you before every transit that matters." : "Alerts are paused.");
-    } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
+      if (!chart) {
+        const r = await save();  // saving with a plan switches alerts on
+        setMsg({ ok: true, text: r?.message ?? "Alerts are on." });
+      } else {
+        const r = await updateChart(chart.user_id, { status: next ? "active" : "paused" });
+        onSaved(r.chart);
+        setMsg({ ok: true, text: next ? "Alerts are on. We'll email you before every transit that matters." : "Alerts are off for this chart." });
+      }
+    } catch (x) { setMsg({ ok: false, text: (x as Error).message }); } finally { setBusy(false); }
+  }
+  async function saveOnly() {
+    setBusy(true); setMsg(null);
+    try { const r = await save(); setMsg({ ok: true, text: r?.message ?? "Saved to your account." }); }
+    catch (x) { setMsg({ ok: false, text: (x as Error).message }); } finally { setBusy(false); }
   }
 
-  if (!chart) {
-    return (
-      <div className="card reveal savebar">
-        <div>
-          <b>Keep this chart</b>
-          <p className="muted">Save it to your account to reopen it anytime{paid ? " and get alerts before every transit that matters" : ""}.</p>
-        </div>
-        <div className="savebar-actions"><button disabled={busy} onClick={save}>{busy ? "Saving…" : "Save to my account"}</button></div>
-        {err && <div className="notice warn">{err}</div>}
-      </div>
-    );
-  }
-  const on = chart.status === "active";
   return (
-    <div className="card reveal savebar saved">
-      <div>
-        <b>✓ Saved to your account</b>
-        <p className="muted">{on ? "Alerts are on" : "Alerts are off"} · sent to {getSession()?.email}</p>
+    <div className="card reveal alerts-card">
+      <div className="alerts-head">
+        <span className="alerts-ic" aria-hidden="true">🔔</span>
+        <div className="alerts-copy">
+          <b>Transit alerts for this chart</b>
+          <p className="muted">{paid
+            ? (on ? `On. Emails go to ${getSession()?.email}.` : "Off. Switch on to get an email before every transit that matters.")
+            : "An email and a phone notification before every transit that matters for this chart, with what to do and avoid."}</p>
+        </div>
+        <label className={`switch big ${paid ? "" : "locked-switch"}`} title={paid ? "Alerts on or off" : "Part of Astro Pulse Plus"}>
+          <input type="checkbox" checked={paid && !!on} disabled={busy} onChange={(e) => toggle(e.target.checked)} aria-label="Transit alerts" />
+          <span className="slider" />{!paid && <span className="lock-mini" aria-hidden="true">🔒</span>}
+        </label>
       </div>
-      <div className="actions">
-        {saved.length > 1 && saved.filter((x) => x.user_id !== chart.user_id).slice(0, 3).map((x) => (
+      {!paid && (
+        <div className="alerts-pitch">
+          <p>Alerts come with <b>Astro Pulse Plus</b>: <b>₹51 once</b>, for every report, every alert and phone notifications. Or go <b>Pro</b> for ₹151 a month and ask about your exams, job, partnerships and marriage.</p>
+          <button className="cta small" onClick={openPlans}>Compare plans</button>
+        </div>
+      )}
+      {paid && on && <div className="alerts-push"><PushButton /></div>}
+      <div className="alerts-foot">
+        {chart ? <span className="muted">✓ Saved to your account</span>
+          : !paid && <button className="link" disabled={busy} onClick={saveOnly}>{busy ? "Saving…" : "Save this chart to my account"}</button>}
+        {saved.filter((x) => x.user_id !== chart?.user_id).slice(0, 3).map((x) => (
           <button key={x.user_id} className="chip" onClick={() => onOpen(x)}>{x.name || x.birth.place || x.birth.date}</button>
         ))}
-        {paid ? (
-          <label className="switch" title="Transit alerts by email">
-            <input type="checkbox" checked={on} disabled={busy} onChange={(e) => toggle(e.target.checked)} />
-            <span className="slider" /><span>Alerts</span>
-          </label>
-        ) : null}
-        {paid && on && <PushButton />}
       </div>
-      {!paid && <Locked what="Get an email and a phone notification before every transit that matters for this chart" />}
-      {err && <div className="notice warn">{err}</div>}
+      {msg && <div className={`notice ${msg.ok ? "" : "warn"}`}>{msg.text}</div>}
     </div>
   );
 }

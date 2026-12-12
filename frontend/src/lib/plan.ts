@@ -1,22 +1,38 @@
 import { useEffect, useState } from "react";
 import { ApiError, Level, Plan, createOrder, getPlan, verifyPayment } from "./api";
-import { useSession } from "./hooks";
+import { go, useSession } from "./hooks";
 
 const RANK: Record<Level, number> = { free: 0, basic: 1, premium: 2 };
 export const atLeast = (have: Level | undefined, need: Level) => RANK[have ?? "free"] >= RANK[need];
 
 /** The signed-in user's plan, refreshed after every purchase. */
+const ADMIN_PLAN: Plan = { level: "premium", basic: true, premium_until: null, admin: true };
+
 export function usePlan(): Plan | null {
   const session = useSession();
   const [plan, setPlan] = useState<Plan | null>(null);
   useEffect(() => {
     if (!session) { setPlan(null); return; }
+    if (session.is_admin) { setPlan(ADMIN_PLAN); return; } // admins always have everything
     const load = () => getPlan().then(setPlan).catch(() => setPlan({ level: "free", basic: false, premium_until: null }));
     load();
     window.addEventListener("astropulse-plan", load);
     return () => window.removeEventListener("astropulse-plan", load);
-  }, [session?.email]); // eslint-disable-line react-hooks/exhaustive-deps
-  return plan;
+  }, [session?.email, session?.is_admin]); // eslint-disable-line react-hooks/exhaustive-deps
+  return session?.is_admin ? ADMIN_PLAN : plan;
+}
+
+/** Every unlock button leads to the plans page, where both plans can be compared. */
+export function openPlans() {
+  try { sessionStorage.setItem("astropulse.plansFrom", JSON.stringify({ hash: window.location.hash || "#/", y: window.scrollY })); } catch { /* ignore */ }
+  go("/plans");
+}
+
+export function leavePlans() {
+  let from = { hash: "#/", y: 0 };
+  try { from = JSON.parse(sessionStorage.getItem("astropulse.plansFrom") ?? "null") ?? from; } catch { /* ignore */ }
+  window.location.hash = from.hash === "#/plans" ? "#/" : from.hash;
+  setTimeout(() => window.scrollTo({ top: from.y }), 60);
 }
 
 declare global { interface Window { Razorpay?: any } }

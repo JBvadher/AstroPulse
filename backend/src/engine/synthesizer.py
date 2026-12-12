@@ -468,7 +468,8 @@ def render_digest(natal: dict, events: list[Event], unsubscribe_url: str) -> tup
     return subject[:180], page, html_to_text(page), writer
 
 
-def render_welcome(natal: dict, transits: dict, upcoming: list[Event], confirm_url: str | None, unsubscribe_url: str) -> tuple[str, str, str]:
+def render_welcome(natal: dict, transits: dict, upcoming: list[Event], confirm_url: str | None, unsubscribe_url: str,
+                   alerts_on: bool = True) -> tuple[str, str, str]:
     tz = natal["birth"]["timezone"]
     p = natal["planets"]
     av = natal["ashtakavarga"]
@@ -518,8 +519,13 @@ def render_welcome(natal: dict, transits: dict, upcoming: list[Event], confirm_u
     body += T.h2("Active current transits") + T.table(["Graha", "Now at", "From Lagna", "From Moon", "SAV", "BAV"], tr_rows)
     body += T.p(f"<b>Saturn from Moon:</b> {esc(ss['phase']) if ss else 'No Sade Sati, Ashtama or Kantaka Shani right now.'}")
     body += T.h2("Coming up") + T.card(f"<table role='presentation' cellpadding='0' cellspacing='0' border='0' width='100%'>{up_rows}</table>", T.CYAN)
-    body += T.p("You'll get an email before each event that crosses your alert threshold, with a full breakdown for your chart.")
-    body += T.button("Open my chart", T.SITE_URL)
+    if alerts_on:
+        body += T.p("You'll get an email before each event that crosses your alert threshold, with a full breakdown for your chart.")
+        body += T.button("Open my chart", T.SITE_URL)
+    else:
+        body += T.card(T.p("<b>Want a heads-up before each of these?</b> Astro Pulse Plus (₹51, one time) sends an email and a phone "
+                           "notification before every transit that matters for this chart, and unlocks every full report.") +
+                       T.button("See the plans", T.SITE_URL.rstrip("/") + "/#/plans"), T.GOLD)
     name = natal.get("name")
     title = f"{APP_NAME}: your Natal Blueprint" + (f", {name}" if name else "")
     page = T.layout(

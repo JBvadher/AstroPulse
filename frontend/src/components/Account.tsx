@@ -7,7 +7,7 @@ import { go } from "../lib/hooks";
 import { Results } from "./Results";
 import { Plans } from "./Plans";
 import { PushButton } from "./PushButton";
-import { atLeast, usePlan } from "../lib/plan";
+import { atLeast, openPlans, usePlan } from "../lib/plan";
 
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "never");
 const STATUS: Record<string, string> = {
@@ -52,7 +52,7 @@ export function Account() {
             <button className="secondary" onClick={() => logout().then(() => go("/"))}>Log out</button>
           </div>
         </div>
-        <p className="plan-line">Plan: <b>{plan?.admin ? "Admin (everything unlocked)" : plan?.level === "premium" ? "Pro" : plan?.level === "basic" ? "Plus" : "Free"}</b>
+        <p className="plan-line">Plan: <b>{plan?.admin ? "Admin (everything unlocked)" : plan?.comp ? "Free full access (gift)" : plan?.level === "premium" ? "Pro" : plan?.level === "basic" ? "Plus" : "Free"}</b>
           {plan?.level === "premium" && plan.premium_until && <span className="muted"> · until {new Date(plan.premium_until).toLocaleDateString(undefined, { dateStyle: "medium" })}</span>}
           {paid && <> · <PushButton /></>}</p>
         <EmailChanger email={me.email} onChanged={(m) => { setMe(m); const s = getSession(); if (s) setSession({ ...s, email: m.email }); }} />
@@ -84,7 +84,7 @@ export function Account() {
                   <input type="checkbox" checked={c.status === "active"} onChange={(e) => patch(c, { status: e.target.checked ? "active" : "paused" })} />
                   <span className="slider" /><span>Alerts</span>
                 </label>
-              ) : <button className="secondary" onClick={() => document.getElementById("plans")?.scrollIntoView({ behavior: "smooth" })}>🔒 Turn on alerts</button>}
+              ) : <button className="secondary" onClick={openPlans}>🔒 Turn on alerts</button>}
               <button className="secondary" onClick={() => setEditing(editing === c.user_id ? null : c.user_id)}>Edit</button>
               <button className="danger" onClick={() => {
                 if (confirm(`Delete "${c.name || c.birth.place}"? This can't be undone.`))
