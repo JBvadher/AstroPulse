@@ -1,61 +1,112 @@
 """Ask Astro Pulse end to end: API -> worker -> engine -> (mocked) model -> checked answer."""
+import base64
 import importlib
 import json
+import re
+import struct
+import zlib
 
 import httpx2
 import pytest
-from anthropic import Anthropic, DefaultHttpxClient
+from anthropic import Anthropic, AnthropicBedrock, DefaultHttpxClient
 
 from test_api_and_worker import BIRTH, api_event, aws, login, reg  # noqa: F401  (aws is a fixture)
 
 
+def _events(text: str, stop: str = "end_turn", model: str = "claude-opus-5-5") -> list[dict]:
+    return [
+        {"type": "message_start", "message": {"id": "m", "type": "message", "role": "assistant", "model": model,
+                                              "content": [], "stop_reason": None, "stop_sequence": None,
+                                              "usage": {"input_tokens": 9000, "output_tokens": 1}}},
+        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}},
+        {"type": "content_block_stop", "index": 0},
+        {"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None}, "usage": {"output_tokens": 3000}},
+        {"type": "message_stop"},
+    ]
+
+
 def _sse(text: str, stop: str = "end_turn") -> bytes:
-    out = []
+    return "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in _events(text, stop)).encode()
 
-    def e(name, data):
-        out.append(f"event: {name}\ndata: {json.dumps(data)}\n\n")
 
-    e("message_start", {"type": "message_start", "message": {"id": "m", "type": "message", "role": "assistant",
-                                                             "model": "claude-opus-5-5", "content": [], "stop_reason": None,
-                                                             "stop_sequence": None, "usage": {"input_tokens": 9000, "output_tokens": 1}}})
-    e("content_block_start", {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})
-    e("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}})
-    e("content_block_stop", {"type": "content_block_stop", "index": 0})
-    e("message_delta", {"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None},
-                        "usage": {"output_tokens": 3000}})
-    e("message_stop", {"type": "message_stop"})
-    return "".join(out).encode()
+def _aws_frame(payload: dict) -> bytes:
+    """One AWS event-stream message, the framing Bedrock's invoke-with-response-stream uses."""
+    headers = b""
+    for name, value in ((":event-type", "chunk"), (":content-type", "application/json"), (":message-type", "event")):
+        n, v = name.encode(), value.encode()
+        headers += struct.pack(">B", len(n)) + n + struct.pack(">BH", 7, len(v)) + v
+    body = json.dumps(payload).encode()
+    prelude = struct.pack(">II", 12 + len(headers) + len(body) + 4, len(headers))
+    msg = prelude + struct.pack(">I", zlib.crc32(prelude)) + headers + body
+    return msg + struct.pack(">I", zlib.crc32(msg))
+
+
+def _bedrock(text: str, stop: str = "end_turn") -> bytes:
+    return b"".join(_aws_frame({"bytes": base64.b64encode(json.dumps(e).encode()).decode()}) for e in _events(text, stop))
+
+
+LEAN_FOR = {"Strongly favourable": "yes", "Favourable": "likely_yes", "Mixed": "too_close", "Unfavourable": "likely_no",
+            "Strongly unfavourable": "no"}
 
 
 class FakeModel:
-    """Answers the plan call and the answer call; the answer cites ids found in the dossier."""
+    """Answers the plan call and the answer call; the answer cites ids found in the dossier.
 
-    def __init__(self, clarify=False, bad_ids=False, refuse=False):
-        self.clarify, self.bad_ids, self.refuse = clarify, bad_ids, refuse
+    Works for the Anthropic API (SSE) and for Bedrock (AWS event stream, model in the URL)."""
+
+    def __init__(self, clarify=False, bad_ids=False, refuse=False, questions=1, deny_models=()):
+        self.clarify, self.bad_ids, self.refuse, self.questions = clarify, bad_ids, refuse, questions
+        self.deny_models = set(deny_models)
         self.requests = []
 
     def __call__(self, request):
         body = json.loads(request.content)
+        bedrock = "/model/" in request.url.path
+        if bedrock:
+            body["model"] = request.url.path.split("/model/")[1].split("/")[0]
+            body["_url"] = request.url.path
         self.requests.append(body)
+        if body["model"] in self.deny_models:
+            return httpx2.Response(403, headers={"x-amzn-ErrorType": "AccessDeniedException"},
+                                   json={"message": "You don't have access to the model with the specified model ID."})
+
+        def reply(text, stop="end_turn"):
+            if bedrock:
+                return httpx2.Response(200, headers={"content-type": "application/vnd.amazon.eventstream"},
+                                       content=_bedrock(text, stop))
+            return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=_sse(text, stop))
+
         system = body["system"][0]["text"]
         if "You route questions" in system:
-            plan = {"topic": "exam", "restated_question": "Will I pass?", "target_date": "2026-12-20", "target_time": "",
-                    "horary_number": 0, "about_someone_else": False, "needs_clarification": self.clarify,
+            qs = [{"question": "Will I pass my exam on 20 December?", "topic": "exam", "target_date": "2026-12-20",
+                   "target_time": "", "time_frame_end": ""},
+                  {"question": "When will I get married?", "topic": "marriage", "target_date": "", "target_time": "",
+                   "time_frame_end": ""},
+                  {"question": "Will I get a job in the next six months?", "topic": "job", "target_date": "",
+                   "target_time": "", "time_frame_end": "2027-06-12"},
+                  {"question": "Will I buy a house?", "topic": "property", "target_date": "", "target_time": "",
+                   "time_frame_end": ""}][:self.questions]
+            plan = {"questions": qs, "horary_number": 0, "about_someone_else": False,
+                    "needs_clarification": self.clarify,
                     "clarification": "Which exam and on what date?" if self.clarify else "", "context": ""}
-            return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=_sse(json.dumps(plan)))
+            return reply(json.dumps(plan))
         if self.refuse:
-            return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=_sse("", stop="refusal"))
+            return reply("", stop="refusal")
         dossier = body["messages"][0]["content"]
         label = dossier.split("== CONSENSUS: ")[1].split(" (")[0]
         ids = [line[1:line.index("]")] for line in dossier.splitlines() if line.startswith("[")]
         k = next(i for i in ids if i.startswith("K"))
         d = next(i for i in ids if i.startswith("D"))
-        ans = {"verdict": label, "confidence": "medium", "headline": "The chart supports passing with steady effort.",
-               "summary": "Four of five pillars lean your way.", "timing": [], "advice": ["Revise early in the day."],
-               "remedies": [], "caveats": ["Astrology shows tendencies, not certainties."],
-               "reasons_for": [{"point": "The 4th cusp sub lord signifies 4, 9 and 11.", "evidence": ["X42" if self.bad_ids else k]}],
-               "reasons_against": [{"point": "The Mahadasha lord signifies denial houses.", "evidence": [d]}]}
-        return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=_sse(json.dumps(ans)))
+        ans = {"lean": LEAN_FOR[label], "verdict": label, "confidence": "medium",
+               "headline": "Yes, the chart supports passing with steady effort.",
+               "summary": "Your chart promises success in studies and the current period helps.", "timing": [],
+               "advice": ["Revise early in the day."], "remedies": [],
+               "caveats": ["Astrology shows tendencies, not certainties."],
+               "reasons_for": [{"point": "The planet that decides exams in the KP method points to success.",
+                                "evidence": ["X42" if self.bad_ids else k]}],
+               "reasons_against": [{"point": "Your main planetary period also touches delays.", "evidence": [d]}]}
+        return reply(json.dumps(ans))
 
 
 @pytest.fixture
@@ -76,8 +127,15 @@ def chat(aws, monkeypatch):  # noqa: F811
     monkeypatch.setattr(chat_mod.boto3, "client", lambda name, **kw: FakeLambda())
     model = FakeModel()
     from engine import oracle
-    monkeypatch.setattr(oracle, "_client",
-                        lambda: Anthropic(api_key="test", http_client=DefaultHttpxClient(transport=httpx2.MockTransport(model))))
+    monkeypatch.setenv("CHAT_PROVIDER", "anthropic")
+
+    def client():
+        transport = httpx2.MockTransport(model)
+        if oracle.provider() == "bedrock":
+            return AnthropicBedrock(aws_region="ap-south-1", aws_access_key="test", aws_secret_key="test",
+                                    http_client=httpx2.Client(transport=transport), max_retries=0)
+        return Anthropic(api_key="test", http_client=DefaultHttpxClient(transport=transport))
+    monkeypatch.setattr(oracle, "_client", client)
     return {**aws, "api": chat_mod, "cworker": chat_worker, "invoked": invoked, "model": model}
 
 
@@ -216,9 +274,10 @@ def test_deep_answer_is_paid_per_answer_and_uses_the_deepest_model(chat, monkeyp
     chat["cworker"].handler({"job_id": job_id}, None)
     out = _job(chat, tok, job_id)
     assert out["status"] == "done" and out["mode"] == "deep" and not out["answer"].get("engine_only")
-    models = {req["model"] for req in chat["model"].requests}
-    assert models == {"claude-fable-5-2"}          # both the routing and the answer used the deepest model
-    assert chat["model"].requests[-1]["max_tokens"] == 64000
+    reqs = chat["model"].requests
+    assert reqs[0]["model"] == "claude-opus-5-5" and reqs[0]["output_config"]["effort"] == "low"  # routing is light
+    assert {r["model"] for r in reqs[1:]} == {"claude-fable-5-2"}      # the answer used the deepest model
+    assert reqs[-1]["max_tokens"] == 32000
     hist = json.loads(chat["api"].handler(api_event(method="GET", path="/api/chat/history", token=tok), None)["body"])
     assert hist["items"][0]["mode"] == "deep" and hist["deep_credits"] == 0
     assert _ask(chat, tok, chart_id=cid, mode="deep")[0] == 402   # one payment, one answer
@@ -269,3 +328,101 @@ def test_asking_place_without_timezone_is_resolved(chat):
     assert _ask(chat, tok, chart_id=cid, place={"latitude": 23.0225, "longitude": 72.5714, "name": "Ahmedabad"})[0] == 202
     job = chat["common"].alerts_table().get_item(Key={"pk": f"chatjob#{chat['invoked'][-1]['job_id']}", "sk": "job"})["Item"]
     assert json.loads(job["place"])["timezone"] == "Asia/Kolkata"
+
+
+# ---------------------------------------------------------------- Round 6: Bedrock, plain answers, several questions
+
+def test_bedrock_runs_claude_in_the_aws_account(chat, monkeypatch):
+    monkeypatch.setenv("CHAT_PROVIDER", "bedrock")
+    r, tok = reg(chat, email="bed@example.com", plan="premium")
+    cid = json.loads(r["body"])["user_id"]
+    assert _ask(chat, tok, chart_id=cid)[0] == 202
+    chat["cworker"].handler(chat["invoked"][-1], None)
+    out = _job(chat, tok, chat["invoked"][-1]["job_id"])
+    a = out["answer"]
+    assert a["type"] == "answer" and not a.get("engine_only") and a["lean"] in ("yes", "likely_yes", "too_close",
+                                                                               "likely_no", "no")
+    reqs = chat["model"].requests
+    assert all(r_["_url"].startswith("/model/global.anthropic.claude-opus-5-5/invoke-with-response-stream") for r_ in reqs)
+    assert all("fallbacks" not in r_ and "anthropic_beta" not in r_ for r_ in reqs)   # Bedrock has no server fallbacks
+    assert reqs[-1]["output_config"]["format"]["type"] == "json_schema"
+    assert chat["api"].usage("bed@example.com") == 1
+
+
+def test_deep_answer_uses_opus_at_max_effort_when_fable_is_not_enabled(chat, monkeypatch):
+    monkeypatch.setenv("CHAT_PROVIDER", "bedrock")
+    chat["model"].deny_models = {"global.anthropic.claude-fable-5-2"}
+    r, tok = reg(chat, email="deep3@example.com", plan="premium")
+    cid = json.loads(r["body"])["user_id"]
+    chat["plans"].grant("deep3@example.com", "deep", "pay_d3", 9900, "test")
+    assert _ask(chat, tok, chart_id=cid, mode="deep")[0] == 202
+    chat["cworker"].handler(chat["invoked"][-1], None)
+    a = _job(chat, tok, chat["invoked"][-1]["job_id"])["answer"]
+    assert a["type"] == "answer" and not a.get("engine_only")
+    last = chat["model"].requests[-1]
+    assert last["model"] == "global.anthropic.claude-opus-5-5" and last["output_config"]["effort"] == "max"
+    assert chat["plans"].get_plan("deep3@example.com")["deep_credits"] == 0       # delivered, so the credit is spent
+    job = chat["common"].alerts_table().get_item(Key={"pk": f"chatjob#{chat['invoked'][-1]['job_id']}", "sk": "job"})["Item"]
+    assert job["model"] == "claude-opus-5-5"                                       # the 403 call cost nothing
+
+
+def test_several_questions_in_one_message_count_as_one(chat):
+    r, tok = reg(chat, email="multi@example.com", plan="premium")
+    cid = json.loads(r["body"])["user_id"]
+    chat["model"].questions = 4                      # more than three: the first three are answered
+    assert _ask(chat, tok, chart_id=cid, question="Will I pass on 20 Dec, when will I marry, a job soon? A house?")[0] == 202
+    chat["cworker"].handler(chat["invoked"][-1], None)
+    out = _job(chat, tok, chat["invoked"][-1]["job_id"])
+    a = out["answer"]
+    assert a["type"] == "multi" and len(a["parts"]) == 3 and not a["not_counted"]
+    assert [p["question"] for p in a["parts"]][1] == "When will I get married?"
+    assert len(out["summary"]["parts"]) == 3
+    job_req = [r_ for r_ in chat["model"].requests if "next six months" in r_["messages"][0]["content"]
+               and "DOSSIER" in r_["messages"][0]["content"]]
+    assert job_req and "USER'S TIME FRAME: from" in job_req[0]["messages"][0]["content"]
+    assert chat["api"].usage("multi@example.com") == 1
+    hist = json.loads(chat["api"].handler(api_event(method="GET", path="/api/chat/history", token=tok), None)["body"])
+    assert hist["items"][0]["answer"]["type"] == "multi"
+
+
+def test_engine_only_reading_is_plain_and_admins_see_why(chat):
+    boss = login(chat, "boss@example.com")["token"]
+    birth = {k: v for k, v in BIRTH.items() if k != "email"}
+    chat["model"].bad_ids = True
+    assert _ask(chat, boss, birth=birth)[0] == 202
+    chat["cworker"].handler(chat["invoked"][-1], None)
+    out = _job(chat, boss, chat["invoked"][-1]["job_id"])
+    a = out["answer"]
+    assert a["engine_only"] and a["not_counted"] and a["lean"]
+    text = a["headline"] + " " + a["summary"]
+    assert "pillar" not in text.lower() and not re.search(r"\b[NKDTPW]\d\b", text)
+    assert "check failed twice" in out["admin_note"]
+    # a regular user never sees the note
+    r, tok = reg(chat, email="pro7@example.com", plan="premium")
+    assert _ask(chat, tok, chart_id=json.loads(r["body"])["user_id"])[0] == 202
+    chat["cworker"].handler(chat["invoked"][-1], None)
+    assert "admin_note" not in _job(chat, tok, chat["invoked"][-1]["job_id"])
+
+
+def test_check_rejects_a_lean_that_contradicts_the_verdict_and_ids_in_text():
+    from engine import oracle
+    analysis = {"evidence": [{"id": "K1"}, {"id": "D1"}], "timing_windows": [],
+                "consensus": {"label": "Unfavourable"}}
+    base = {"verdict": "Unfavourable", "confidence": "low", "headline": "Likely not for now.", "summary": "s",
+            "reasons_for": [], "reasons_against": [{"point": "p", "evidence": ["K1"]}], "timing": [], "advice": [],
+            "remedies": [], "caveats": []}
+    ok = oracle.Answer(lean="likely_no", **base)
+    assert oracle.check(ok, analysis) == []
+    assert any("lean" in p for p in oracle.check(oracle.Answer(lean="yes", **base), analysis))
+    leaky = oracle.Answer(lean="likely_no", **{**base, "summary": "As K1 shows, it is hard."})
+    assert any("evidence ids" in p for p in oracle.check(leaky, analysis))
+    chart_name = oracle.Answer(lean="likely_no", **{**base, "summary": "Your D9 and D1 charts agree."})
+    assert oracle.check(chart_name, analysis) == []          # divisional chart names are not evidence ids
+
+
+def test_time_frame_note_lists_windows_inside_and_after():
+    from engine import oracle
+    a = {"timing_windows": [{"start": "2027-03-01"}, {"start": "2027-09-01"}]}
+    note = oracle.time_frame_note(a, "2027-06-12", "2026-12-12")
+    assert "inside it: W1" in note and "after it: W2 from 2027-09-01" in note
+    assert oracle.time_frame_note(a, "not a date", "2026-12-12") == ""

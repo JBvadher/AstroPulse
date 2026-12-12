@@ -165,9 +165,11 @@ export const pushTest = () => post<{ sent: number }>("/api/push/test", {});
 export type ChatMode = "standard" | "deep";
 export interface ChatReason { point: string; evidence: string[] }
 export interface ChatWindow { period: string; why: string; evidence: string[] }
+export type ChatLean = "yes" | "likely_yes" | "too_close" | "likely_no" | "no" | "not_yes_no";
 export interface ChatAnswer {
-  type: "answer" | "clarify" | "declined";
-  verdict?: string; confidence?: string; headline: string; summary: string;
+  type: "answer" | "clarify" | "declined" | "multi";
+  lean?: ChatLean; verdict?: string; confidence?: string; headline?: string; summary?: string;
+  question?: string; topic?: string; parts?: ChatAnswer[];
   reasons_for?: ChatReason[]; reasons_against?: ChatReason[]; timing?: ChatWindow[];
   advice?: string[]; remedies?: string[]; caveats?: string[]; engine_only?: boolean; not_counted?: boolean;
 }
@@ -177,10 +179,11 @@ export interface ChatSummary {
   consensus: { score: number; label: string; agreeing_pillars: string[]; confidence: string };
   pillars: ChatPillar[];
   windows: { md: string; ad: string; pd: string; start: string; end: string; score: number; double_transit: boolean; pds?: string[] }[];
+  parts?: ChatSummary[];
 }
 export interface ChatJob {
   id: string; status: "queued" | "running" | "done" | "error"; stage: string; error?: string | null; mode?: ChatMode;
-  question?: string; answer?: ChatAnswer; summary?: ChatSummary;
+  question?: string; answer?: ChatAnswer; summary?: ChatSummary; admin_note?: string;
 }
 export interface ChatItem { id: string; at: string; question: string; chart_id?: string | null; chart_name?: string | null; topic?: string; mode?: ChatMode; answer: ChatAnswer | null }
 export interface AskBody {

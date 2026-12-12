@@ -130,6 +130,8 @@ def handler(event, _context):
             body["answer"] = json.loads(item["answer"])
         if item.get("summary"):
             body["summary"] = json.loads(item["summary"])
+        if item.get("llm_error") and auth.is_admin(email):
+            body["admin_note"] = item["llm_error"]  # why an answer fell back to the engine, for the site owner only
         return common.response(200, body)
 
     if path == "/api/chat/ask" and method == "POST":
