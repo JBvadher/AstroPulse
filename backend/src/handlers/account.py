@@ -75,6 +75,8 @@ def handler(event, _context):
         new = str(data.get("new_email", "")).strip().lower()
         if not common.EMAIL_RE.match(new) or new == email:
             return common.response(400, {"error": "Enter a different, valid email address."})
+        if auth.is_reviewer(email) or auth.is_reviewer(new):
+            return common.response(403, {"error": "The test account's email can't be changed."})
         if common.rate_limited(f"otp#{new}", 5) or common.rate_limited(f"email-change#{email}", 5):
             return common.response(429, {"error": "Too many attempts. Please wait a while."})
         try:

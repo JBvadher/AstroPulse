@@ -4,6 +4,11 @@ POST /api/auth/start   {email}          -> emails a code (valid 10 min, 5 attemp
 POST /api/auth/verify  {email, code}    -> {token, email, is_admin}
 POST /api/auth/logout                   -> revokes the session
 Sessions live 30 days (sliding) and are stored hashed.
+
+Payment gateways review the checkout flow with a test login (Razorpay asks for a username and password), so one
+optional reviewer account (REVIEWER_EMAIL) signs in with a fixed password (REVIEWER_PASSWORD, at least 12
+characters, a NoEcho deploy parameter) instead of an emailed code. It never has admin rights, never gets an
+emailed code and can't change its email.
 """
 from __future__ import annotations
 
@@ -19,14 +24,38 @@ from . import activity, common
 SESSION_DAYS = int(os.environ.get("SESSION_DAYS", "30"))
 OTP_TTL = 600
 OTP_MAX_ATTEMPTS = 5
+REVIEWER_MIN_LEN = 12
 
 
 def admin_emails() -> set[str]:
     return {e.strip().lower() for e in os.environ.get("ADMIN_EMAILS", "").split(",") if e.strip()}
 
 
+def is_reviewer(email: str) -> bool:
+    r = os.environ.get("REVIEWER_EMAIL", "").strip().lower()
+    return bool(r) and email.strip().lower() == r
+
+
 def is_admin(email: str) -> bool:
-    return email.lower() in admin_emails()
+    return email.lower() in admin_emails() and not is_reviewer(email)
+
+
+def _reviewer_password() -> str:
+    pw = os.environ.get("REVIEWER_PASSWORD", "")
+    return pw if len(pw) >= REVIEWER_MIN_LEN else ""
+
+
+def _reviewer_login(email: str, data: dict, ip: str):
+    """Password check for the reviewer account; returns an error response, or None when it passes."""
+    if common.rate_limited(f"review-ip#{ip}", 20) or common.rate_limited(f"review#{email}", 60):
+        activity.audit("rate_limited", email, ip=ip, route="auth/verify")
+        return common.response(429, {"error": "Too many attempts. Please wait a while."})
+    expected = _reviewer_password()
+    given = str(data.get("password") or data.get("code") or "")
+    if not expected or not hmac.compare_digest(given.encode(), expected.encode()):
+        activity.audit("login_failed", email, ip=ip, method="password")
+        return common.response(400, {"error": "That password is wrong."})
+    return None
 
 
 def _h(s: str) -> str:
@@ -144,6 +173,11 @@ def handler(event, _context):
         return common.response(400, {"error": "Enter a valid email address."})
 
     if path.endswith("/start"):
+        if is_reviewer(email):
+            if not _reviewer_password():
+                return common.response(403, {"error": "This test account is switched off."})
+            return common.response(200, {"ok": True, "password": True,
+                                         "message": "This is the test account. Enter its password."})
         if common.rate_limited(f"otp-ip#{ip}", 20) or common.rate_limited(f"otp#{email}", 5):
             activity.audit("rate_limited", email, ip=ip, route="auth/start")
             return common.response(429, {"error": "Too many codes requested. Please wait a while."})
@@ -156,7 +190,11 @@ def handler(event, _context):
         return common.response(200, {"ok": True, "message": f"We emailed a 6-digit code to {html.escape(email)}."})
 
     if path.endswith("/verify"):
-        if not check_code(email, "login", str(data.get("code", ""))):
+        if is_reviewer(email):
+            err = _reviewer_login(email, data, ip)
+            if err:
+                return err
+        elif not check_code(email, "login", str(data.get("code", ""))):
             activity.audit("login_failed", email, ip=ip)
             return common.response(400, {"error": "That code is wrong or expired."})
         token = create_session(email, ip)
@@ -165,7 +203,8 @@ def handler(event, _context):
         except Exception:  # noqa: BLE001 - never block a login on this
             common.log.exception("activate_pending failed")
             activated = 0
-        activity.audit("login", email, ip=ip, activated_charts=activated or None)
+        activity.audit("login", email, ip=ip, activated_charts=activated or None,
+                       method="reviewer" if is_reviewer(email) else None)
         return common.response(200, {"token": token, "email": email, "is_admin": is_admin(email)})
 
     return common.response(404, {"error": "Not found"})

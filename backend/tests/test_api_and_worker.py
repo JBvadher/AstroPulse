@@ -224,6 +224,53 @@ def test_code_attempts_are_limited(aws):
     assert r["statusCode"] == 400
 
 
+def test_reviewer_test_account_signs_in_with_password(aws, monkeypatch):
+    pw = "Review-Pass-1234"
+    monkeypatch.setenv("REVIEWER_EMAIL", "Review+Rzp@Example.com")
+    monkeypatch.setenv("REVIEWER_PASSWORD", pw)
+    # even if it were listed as an admin by mistake, it never gets admin rights
+    monkeypatch.setenv("ADMIN_EMAILS", "boss@example.com,review+rzp@example.com")
+    before = len(aws["sent"])
+    r = aws["auth"].handler(api_event({"email": "review+rzp@example.com"}, path="/api/auth/start"), None)
+    assert r["statusCode"] == 200 and json.loads(r["body"])["password"] is True
+    assert len(aws["sent"]) == before  # no code is emailed
+    wrong = aws["auth"].handler(api_event({"email": "review+rzp@example.com", "password": "wrong-password-0"},
+                                          path="/api/auth/verify"), None)
+    assert wrong["statusCode"] == 400
+    assert aws["auth"].handler(api_event({"email": "review+rzp@example.com", "code": "123456"},
+                                         path="/api/auth/verify"), None)["statusCode"] == 400
+    ok = aws["auth"].handler(api_event({"email": "Review+Rzp@example.com", "password": pw}, path="/api/auth/verify"), None)
+    out = json.loads(ok["body"])
+    assert ok["statusCode"] == 200 and out["email"] == "review+rzp@example.com" and out["is_admin"] is False
+    tok = out["token"]
+    assert aws["admin"].handler(api_event(method="GET", path="/api/admin/overview", token=tok), None)["statusCode"] == 403
+    me = json.loads(aws["account"].handler(api_event(method="GET", path="/api/me", token=tok), None)["body"])
+    assert me["is_admin"] is False and me["plan"]["level"] == "free"  # reaches checkout like any new customer
+    # it can't change its email, and no account can move onto it
+    r = aws["account"].handler(api_event({"new_email": "me@example.com"}, path="/api/me/email/start", token=tok), None)
+    assert r["statusCode"] == 403
+    user = login(aws, "asha@example.com")["token"]
+    r = aws["account"].handler(api_event({"new_email": "review+rzp@example.com"}, path="/api/me/email/start", token=user), None)
+    assert r["statusCode"] == 403
+    assert login(aws, "boss@example.com")["is_admin"] is True  # everyone else still uses emailed codes
+
+
+def test_reviewer_account_is_off_without_a_strong_password(aws, monkeypatch):
+    monkeypatch.setenv("REVIEWER_EMAIL", "review@example.com")
+    monkeypatch.setenv("REVIEWER_PASSWORD", "short")
+    assert aws["auth"].handler(api_event({"email": "review@example.com"}, path="/api/auth/start"), None)["statusCode"] == 403
+    r = aws["auth"].handler(api_event({"email": "review@example.com", "password": "short"}, path="/api/auth/verify"), None)
+    assert r["statusCode"] == 400
+
+
+def test_reviewer_password_guesses_are_rate_limited(aws, monkeypatch):
+    monkeypatch.setenv("REVIEWER_EMAIL", "review@example.com")
+    monkeypatch.setenv("REVIEWER_PASSWORD", "Review-Pass-1234")
+    codes = [aws["auth"].handler(api_event({"email": "review@example.com", "password": f"guess-{i:08d}"},
+                                           path="/api/auth/verify"), None)["statusCode"] for i in range(21)]
+    assert codes[:20] == [400] * 20 and codes[20] == 429
+
+
 def test_signed_in_registration_is_active_and_editable(aws):
     tok = login(aws, "asha@example.com")["token"]
     aws["plans"].grant("asha@example.com", "basic", "pay_a", 5100, "test")

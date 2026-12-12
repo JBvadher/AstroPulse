@@ -81,8 +81,10 @@ export const previewChart = (b: BirthInput) => post<Blueprint>("/api/preview-cha
 export const registerChart = (b: BirthInput) => post<Blueprint & { user_id: string; status: string }>("/api/register-chart", b);
 
 // ---------------------------------------------------------------- auth & account
-export const startLogin = (email: string) => post<{ message: string }>("/api/auth/start", { email });
-export const verifyLogin = (email: string, code: string) => post<Session>("/api/auth/verify", { email, code });
+// `password` comes back true only for the payment-gateway reviewer's test account, which signs in with a password
+export const startLogin = (email: string) => post<{ message: string; password?: boolean }>("/api/auth/start", { email });
+export const verifyLogin = (email: string, code: string, password?: string) =>
+  post<Session>("/api/auth/verify", password ? { email, password } : { email, code });
 export const logout = () => post("/api/auth/logout", {}).catch(() => undefined).finally(() => setSession(null));
 
 export interface ChartSummary {

@@ -214,6 +214,11 @@ Ask Astro Pulse (see below). Gating happens on the server (`handlers/plans.py`),
    `order.paid` and `payment.captured`, and a secret of your choice.
 3. Deploy with `RazorpayKeyId=... RazorpayKeySecret=... RazorpayWebhookSecret=...` in `--parameter-overrides`.
    The two secrets are `NoEcho` parameters: type them in your terminal, never commit them.
+4. Razorpay's website verification asks for a test account. Our login has no password, so deploy with
+   `ReviewerEmail=<an address you own> ReviewerPassword=<12+ characters>` and give Razorpay those two values.
+   That one account signs in with the password instead of an emailed code, gets no plan (so the reviewer sees
+   checkout like a new customer), never has admin rights and can't change its email. Leave both empty to turn
+   it off.
 
 Push notifications need no setup: the VAPID key pair is created on first use and stored in the alerts table.
 
