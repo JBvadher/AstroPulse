@@ -446,8 +446,11 @@ def _merge_windows(groups: list[tuple[str, list[dict]]]) -> list[dict]:
     return out
 
 
-def _next_any(ws: list[dict], what: str) -> str | None:
-    """'Next career window: dates (age): very strong for X and good for Y. Strongest: ...' from the merged windows."""
+def _next_any(ws: list[dict], what: str, skip_open: bool = False) -> str | None:
+    """'Next career window: dates (age): very strong for X and good for Y. Strongest: ...' from the merged windows.
+    skip_open leaves out a window that is already running (the 'right now' line names it)."""
+    if skip_open:
+        ws = [w for w in ws if not w.get("open_now")]
     if not ws:
         return None
     first = ws[0]
@@ -458,20 +461,30 @@ def _next_any(ws: list[dict], what: str) -> str | None:
     return line
 
 
-def _now_line(tl: list[dict], what: str) -> str | None:
-    """'Right now, until Jan 2027: a slow period for career growth. From Jan 2027: a steady period.'"""
+def _now_line(tl: list[dict], what: str, ws: list[dict] | None = None) -> str | None:
+    """'Right now, until Jan 2027: a slow period for career growth. From Jan 2027: a steady period.'
+
+    A window that is already open is named here as well, so a slow chapter and a strong window running inside it read
+    as one picture instead of a contradiction."""
     if not tl:
         return None
     r = tl[0]
-    line = f"Right now, until {month(r['end'])}: a {r['rating']} period for {what}."
+    w = ws[0] if ws and ws[0].get("open_now") else None
+    if w:
+        hard = r["rating"] in ("slow", "testing")
+        line = (f"Right now, until {month(r['end'])}: a {r['rating']} period{' overall' if hard else ''} for {what}, "
+                f"{'but' if hard else 'and'} a shorter window that is {and_join(_strength_parts(w['items']))} is open "
+                f"now, until {month(w['end'])}.")
+    else:
+        line = f"Right now, until {month(r['end'])}: a {r['rating']} period for {what}."
     if len(tl) > 1:
         line += f" From {month(tl[1]['start'])}: a {tl[1]['rating']} period."
     return line
 
 
-def _next_line(ws: list[dict], kind: str) -> str | None:
+def _next_line(ws: list[dict], kind: str, skip_open: bool = False) -> str | None:
     """'Next window for X: dates (strength). Strongest: dates.' from the merged windows."""
-    mine = [w for w in ws if any(i["kind"] == kind for i in w["items"])]
+    mine = [w for w in ws if any(i["kind"] == kind for i in w["items"]) and not (skip_open and w.get("open_now"))]
     if not mine:
         return None
     strength = {id(w): next(i["strength"] for i in w["items"] if i["kind"] == kind) for w in mine}
@@ -645,9 +658,10 @@ def career(c: Ctx) -> dict:
                                         "good: steady rise with consistent effort.",
                                         "ordinary: success comes through skill-building and the right timing.",
                                         "needs patience: build skills now; your good periods matter more than most."),
-        _now_line(timeline, "career growth"),
-        _next_any(windows, "career") or ("No clear career window in the next five years by your periods: a time to "
-                                         "build skills and reputation for the chapters below."),
+        _now_line(timeline, "career growth", windows),
+        _next_any(windows, "career", skip_open=True) or (None if windows else (
+            "No clear career window in the next five years by your periods: a time to build skills and reputation for "
+            "the chapters below.")),
     ]
     if peak:
         word = "Biggest" if peak["rating"] in ("peak", "good") else "Best"
@@ -672,7 +686,7 @@ def career(c: Ctx) -> dict:
           f"Amatyakaraka {c.karaka['AmK']}; Atmakaraka {c.karaka['AK']}",
           "Significator weights: " + ", ".join(f"{p} {w[p]:.1f}" for p in sorted(w, key=lambda p: -w[p])[:6])]
     return {"area": "career", "headline": f"Built for {low(fields[0]['name'])}",
-            "summary": summary, "ranked": fields, "ranked_title": "Careers that fit you best",
+            "summary": [x for x in summary if x], "ranked": fields, "ranked_title": "Careers that fit you best",
             "type": {"title": "Job, business or government?", "items": kind["ranked"]},
             "windows": windows, "timeline": [_tl(r, "career") for r in timeline], "sections": sections,
             "evidence": ev, "promise": round(promise, 2)}
@@ -807,9 +821,10 @@ def money(c: Ctx) -> dict:
         f"Your main income channel: {low(channels[0]['name'])}; next, {low(channels[1]['name'])}.",
         (f"Money tends to settle from age {mat_age}, when {pname(mat_lord)}, the stronger of your wealth lords, matures "
          "in classical astrology" + (", so you are already in that phase." if age_now >= mat_age else ".")),
-        _now_line(timeline, "income and savings"),
-        _next_any(windows, "money") or ("No standout money window in the next five years by your periods: grow income "
-                                        "steadily and save through the chapters below."),
+        _now_line(timeline, "income and savings", windows),
+        _next_any(windows, "money", skip_open=True) or (None if windows else (
+            "No standout money window in the next five years by your periods: grow income steadily and save through "
+            "the chapters below.")),
         "Stocks and speculation: " + ("suit you in moderation; your 5th cusp leans to gains." if spec["score"] >= 0.5
                                       else "only small, careful bets; steady investments suit you better." if spec["score"] > -0.5
                                       else "avoid speculation; your chart favours steady assets."),
@@ -847,7 +862,7 @@ def money(c: Ctx) -> dict:
           f"KP 2nd cusp sub lord {c.kchart['cusps'][1]['sub_lord']} grade {c.judge('money')['score']}; 5th cusp grade {spec['score']}; 4th cusp grade {prop['score']}",
           f"KP 11th cusp sub lord {csl11} signifies {c.kp_signifies(csl11)}"]
     return {"area": "money", "headline": f"Money flows through {low(channels[0]['name'])}",
-            "summary": summary, "ranked": channels[:5], "ranked_title": "Where your money comes from",
+            "summary": [x for x in summary if x], "ranked": channels[:5], "ranked_title": "Where your money comes from",
             "type": None, "windows": windows, "timeline": [_tl(r, "money") for r in timeline], "sections": sections,
             "evidence": ev, "promise": round(promise, 2)}
 
@@ -984,9 +999,10 @@ def love(c: Ctx) -> dict:
         "Marriage promise: " + _band_word(promise, "clearly promised and well supported.", "promised; it comes at the right time.",
                                           "promised with effort and the right timing.", "comes with patience; your good periods matter most.")
         + (" Saturn's link to your 7th house suggests it settles a little later than average, but more lastingly." if delay else ""),
-        _now_line(timeline, "love and commitment"),
-        _next_line(windows, "marriage") or ("No standout marriage window in the next eight years by your periods; the "
-                                            "steady chapters below are the ones to use."),
+        _now_line(timeline, "love and commitment", windows),
+        _next_line(windows, "marriage", skip_open=True) or (None if windows_m else (
+            "No standout marriage window in the next eight years by your periods; the steady chapters below are the "
+            "ones to use.")),
         f"{style}.",
         f"How you meet: {meet}.",
         f"Your partner: {nature[0]}" + (f", with a {nature[1]} side" if len(nature) > 1 else "") + f". Often {looks[0]}. "
@@ -1017,7 +1033,7 @@ def love(c: Ctx) -> dict:
           f"KP 7th cusp sub lord {j['csl']} signifies {c.kp_signifies(j['csl'])}; four-step grade {j['score']}",
           f"Darakaraka {dk}; Upapada {SIGNS[ul]}; D9 7th {SIGNS[d9_7]}"]
     return {"area": "love", "headline": f"Drawn to someone {PARTNER_BY_SIGN[s7].split(',')[0]} and {PARTNER_BY_SIGN[s7].split(' and ')[-1]}",
-            "summary": summary, "ranked": partner, "ranked_title": "Your future partner",
+            "summary": [x for x in summary if x], "ranked": partner, "ranked_title": "Your future partner",
             "type": None, "windows": windows, "timeline": [_tl(r, "love") for r in timeline], "sections": sections,
             "evidence": ev, "promise": round(promise, 2), "married_note": "Already married? These windows are periods of "
             "closeness, family growth and renewed commitment."}
