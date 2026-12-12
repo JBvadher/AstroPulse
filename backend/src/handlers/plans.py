@@ -1,7 +1,9 @@
 """Paid plans.
 
 basic   (₹51, one-time): every transit report, alert emails and push on/off, full Career and Love.
-premium (₹151, 30 days): everything in basic plus the Ask Astro Pulse chat.
+premium (₹151, 30 days): everything in basic plus the Ask Astro Pulse chat (standard answers, monthly allowance).
+deep    (₹99 each): one "deepest reasoning" chat answer from the most capable model, bought per answer by Pro
+        members and kept as a credit (deep_credits on the plan record) until used. Admins never pay for these.
 
 One record per email in the alerts table: pk=plan#<email>, sk=plan.
 Admins always have premium. Admins can also give anyone free full access ("comp"), e.g. friends and
@@ -14,6 +16,8 @@ from datetime import datetime, timedelta, timezone
 from . import auth, common
 
 PRICES = {"basic": 5100, "premium": 15100}  # paise
+DEEP_PRICE = 9900  # one deepest-reasoning chat answer, paise
+PRODUCTS = {**PRICES, "deep": DEEP_PRICE}  # everything that can be ordered
 PREMIUM_DAYS = 30
 LEVELS = {"free": 0, "basic": 1, "premium": 2}
 
@@ -27,14 +31,16 @@ def get_plan(email: str | None) -> dict:
     if not email:
         return {"level": "free", "basic": False, "premium_until": None}
     if auth.is_admin(email):
-        return {"level": "premium", "basic": True, "premium_until": None, "admin": True}
+        return {"level": "premium", "basic": True, "premium_until": None, "admin": True, "deep_credits": 0}
     item = common.alerts_table().get_item(Key=_key(email)).get("Item") or {}
+    credits = int(item.get("deep_credits", 0) or 0)
     if item.get("comp"):
-        return {"level": "premium", "basic": True, "premium_until": None, "comp": True}
+        return {"level": "premium", "basic": True, "premium_until": None, "comp": True, "deep_credits": credits}
     until = item.get("premium_until")
     premium = bool(until and datetime.fromisoformat(until) > common.now_utc())
     basic = bool(item.get("basic")) or premium
-    return {"level": "premium" if premium else "basic" if basic else "free", "basic": basic, "premium_until": until}
+    return {"level": "premium" if premium else "basic" if basic else "free", "basic": basic, "premium_until": until,
+            "deep_credits": credits}
 
 
 def level_of(email: str | None) -> str:
@@ -57,6 +63,9 @@ def grant(email: str, plan: str, payment_id: str, amount: int, via: str) -> dict
     if plan == "basic":
         t.update_item(Key=_key(email), UpdateExpression="SET basic = :t, basic_at = :n",
                       ExpressionAttributeValues={":t": True, ":n": common.now_utc().isoformat()})
+    elif plan == "deep":
+        t.update_item(Key=_key(email), UpdateExpression="ADD deep_credits :one",
+                      ExpressionAttributeValues={":one": 1})
     else:
         cur = (t.get_item(Key=_key(email)).get("Item") or {}).get("premium_until")
         start = max(common.now_utc(), datetime.fromisoformat(cur)) if cur else common.now_utc()
@@ -70,6 +79,28 @@ def grant(email: str, plan: str, payment_id: str, amount: int, via: str) -> dict
     from . import activity
     activity.audit("payment", email, None, None, plan=plan, amount=amount, payment_id=payment_id, via=via)
     return get_plan(email)
+
+
+def use_deep_credit(email: str) -> bool:
+    """Atomically spend one paid deep answer. Admins don't need credits."""
+    if auth.is_admin(email):
+        return True
+    t = common.alerts_table()
+    try:
+        t.update_item(Key=_key(email), UpdateExpression="ADD deep_credits :m",
+                      ConditionExpression="deep_credits > :z",
+                      ExpressionAttributeValues={":m": -1, ":z": 0})
+        return True
+    except t.meta.client.exceptions.ConditionalCheckFailedException:
+        return False
+
+
+def return_deep_credit(email: str) -> None:
+    """Give a deep answer back when we couldn't deliver it (clarification, refusal, model failure)."""
+    if auth.is_admin(email):
+        return
+    common.alerts_table().update_item(Key=_key(email), UpdateExpression="ADD deep_credits :one",
+                                      ExpressionAttributeValues={":one": 1})
 
 
 def set_comp(email: str, on: bool, by: str) -> None:

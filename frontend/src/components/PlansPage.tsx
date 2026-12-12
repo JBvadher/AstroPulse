@@ -11,7 +11,8 @@ const ROWS: [string, boolean | string, boolean | string, boolean | string][] = [
   ["Career and Love readings", "Basics", "Complete", "Complete"],
   ["Email alert before every transit that matters", false, true, true],
   ["Phone notifications", false, true, true],
-  ["Ask Astro Pulse: questions about your own chart, answered", false, false, true],
+  ["Ask Astro Pulse: questions about your own chart, answered with cited reasons", false, false, "5 a month"],
+  ["Deep answers from our most capable reasoning model", false, false, "₹99 each"],
 ];
 
 const cell = (v: boolean | string) => (v === true ? <span className="yes">✓</span> : v === false ? <span className="no">–</span> : <span className="part">{v}</span>);
@@ -88,6 +89,7 @@ export function PlansPage() {
         <p><b>How do I pay?</b> Securely with Razorpay: UPI, cards, net banking and wallets.</p>
         <p><b>Does Pro renew automatically?</b> No. Pro is a 30-day pass. We email you before it ends, and you can add another month anytime; extra months stack.</p>
         <p><b>Is Plus really one time?</b> Yes. ₹51 once unlocks every report, alerts and phone notifications for as long as Astro Pulse runs.</p>
+        <p><b>What is a Deep answer?</b> Pro includes 5 answers a month. For a big decision you can ask for a Deep answer instead: our most capable reasoning model takes longer and weighs every factor more carefully. It costs ₹99 per answer, and if it can't be delivered you get the credit back.</p>
       </div>
     </div>
   );

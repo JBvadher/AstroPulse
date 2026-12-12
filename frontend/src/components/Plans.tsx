@@ -12,7 +12,8 @@ const FEATURES = {
   ],
   premium: [
     "Everything in Plus",
-    "Ask Astro Pulse: chat with AI about your own chart (launching soon)",
+    "Ask Astro Pulse: 5 answers a month to questions about your exams, job, partnerships, marriage and more",
+    "Deep answers from our most capable reasoning model, ₹99 each when you want the best",
     "Priority on new features: compatibility, Muhurta and yearly forecasts",
   ],
 };

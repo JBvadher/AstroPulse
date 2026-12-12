@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ApiError, Level, Plan, createOrder, getPlan, verifyPayment } from "./api";
+import { ApiError, Level, Plan, Product, createOrder, getPlan, verifyPayment } from "./api";
 import { go, useSession } from "./hooks";
 
 const RANK: Record<Level, number> = { free: 0, basic: 1, premium: 2 };
@@ -51,10 +51,11 @@ function loadCheckout(): Promise<void> {
 export const PLAN_COPY = {
   basic: { name: "Astro Pulse Plus", price: "₹51", per: "one time" },
   premium: { name: "Astro Pulse Pro", price: "₹151", per: "per month" },
+  deep: { name: "Deep answer", price: "₹99", per: "per answer" },
 };
 
 /** Opens Razorpay Checkout; resolves with the new plan once the server has verified the payment. */
-export async function buy(plan: "basic" | "premium"): Promise<Plan | null> {
+export async function buy(plan: Product): Promise<Plan | null> {
   await loadCheckout();
   const order = await createOrder(plan);
   return new Promise((resolve, reject) => {
@@ -65,7 +66,8 @@ export async function buy(plan: "basic" | "premium"): Promise<Plan | null> {
       handler: async (r: any) => {
         try {
           const p = await verifyPayment(r);
-          window.dispatchEvent(new Event("astropulse-plan"));
+          // a deep answer only adds a credit: no need to reload the plan and the open chart
+          if (plan !== "deep") window.dispatchEvent(new Event("astropulse-plan"));
           resolve(p);
         } catch (e) { reject(e); }
       },

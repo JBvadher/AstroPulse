@@ -164,7 +164,7 @@ function Home({ signedIn, formOpen, setFormOpen, cta }: { signedIn: string | nul
       </Modal>
       <div ref={resultsRef} className="anchor" />
       {data && source && (
-        <Results data={data} greet actions={
+        <Results data={data} greet chartId={source.kind === "saved" ? source.chart.user_id : undefined} actions={
           <AlertsCard source={source} saved={saved} onOpen={openSaved}
             onSaved={(c) => { if (c) setSource({ kind: "saved", chart: c }); refreshSaved(); }} />
         } />

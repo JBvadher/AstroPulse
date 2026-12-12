@@ -10,20 +10,22 @@ import { LifeArea } from "./LifeArea";
 import { Quote } from "./Quote";
 import { Locked, Plans } from "./Plans";
 import { atLeast, usePlan } from "../lib/plan";
+import { AskChat } from "./AskChat";
 
-type Tab = "chart" | "numbers" | "career" | "love";
-const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: "chart", label: "Chart analysis", icon: "🪐" },
-  { id: "numbers", label: "Numerology", icon: "🔢" },
-  { id: "career", label: "Career", icon: "💼" },
-  { id: "love", label: "Love", icon: "💞" },
+type Tab = "chart" | "numbers" | "career" | "love" | "ask";
+const TABS: { id: Tab; label: string; short: string; icon: string; next: string }[] = [
+  { id: "chart", label: "Chart analysis", short: "Chart", icon: "🪐", next: "See chart analysis" },
+  { id: "numbers", label: "Numerology", short: "Numbers", icon: "🔢", next: "See numerology" },
+  { id: "career", label: "Career", short: "Career", icon: "💼", next: "See career" },
+  { id: "love", label: "Love", short: "Love", icon: "💞", next: "See love" },
+  { id: "ask", label: "Ask Astro Pulse", short: "Ask", icon: "✦", next: "Ask Astro Pulse a question" },
 ];
 
 const fmt = (iso: string, tz: string) =>
   new Date(iso).toLocaleString(undefined, { timeZone: tz, dateStyle: "medium", timeStyle: "short" });
 const DASHA_LABEL: Record<string, string> = { mahadasha: "Mahadasha", antardasha: "Antardasha", pratyantardasha: "Pratyantar" };
 
-export function Results({ data, greet = false, actions }: { data: Blueprint; greet?: boolean; actions?: ReactNode }) {
+export function Results({ data, greet = false, actions, chartId }: { data: Blueprint; greet?: boolean; actions?: ReactNode; chartId?: string }) {
   const { natal, transits, upcoming } = data;
   const tz = natal.birth.timezone;
   const [style, setStyle] = useState<ChartStyle>("north");
@@ -52,13 +54,14 @@ export function Results({ data, greet = false, actions }: { data: Blueprint; gre
 
       <div className="tabs" role="tablist">
         {TABS.map((t) => (
-          <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? "on" : ""} onClick={() => pick(t.id)}>
-            <span aria-hidden="true">{t.icon}</span> {t.label}
+          <button key={t.id} role="tab" aria-selected={tab === t.id} className={`${tab === t.id ? "on" : ""} t-${t.id}`} onClick={() => pick(t.id)}>
+            <span className="t-icon" aria-hidden="true">{t.icon}</span> <span className="t-long">{t.label}</span><span className="t-short">{t.short}</span>
           </button>
         ))}
       </div>
 
       {tab === "numbers" && <Numerology date={natal.birth.local_iso.slice(0, 10)} name={natal.name} />}
+      {tab === "ask" && <AskChat data={data} chartId={chartId ?? (data as Blueprint & { chart?: { user_id: string } }).chart?.user_id} />}
       {(tab === "career" || tab === "love") && <LifeArea key={tab} data={data} kind={tab} paid={paid} />}
       {tab === "chart" && <>
       <div className={`card reveal period ${guide.tone}`}>
@@ -161,7 +164,7 @@ export function Results({ data, greet = false, actions }: { data: Blueprint; gre
       </>}
 
       <div className="tab-next">
-        {TABS.filter((t) => t.id !== tab).map((t) => <button key={t.id} className="ghost" onClick={() => pick(t.id)}>{t.icon} See {t.label.toLowerCase()}</button>)}
+        {TABS.filter((t) => t.id !== tab).map((t) => <button key={t.id} className={`ghost ${t.id === "ask" ? "ask-next" : ""}`} onClick={() => pick(t.id)}>{t.icon} {t.next}</button>)}
       </div>
       {actions}
       <Quote />

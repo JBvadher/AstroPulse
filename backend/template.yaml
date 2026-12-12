@@ -55,6 +55,30 @@ Parameters:
     Default: ""
     NoEcho: true
     Description: Secret you set on the Razorpay webhook for /api/pay/webhook
+  AnthropicApiKey:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: Anthropic API key for Ask Astro Pulse (typed at deploy time, never committed). Without it the chat answers from the engine alone.
+  ChatModel:
+    Type: String
+    Default: claude-opus-5-5
+    AllowedValues: [claude-fable-5-2, claude-opus-5-5]
+    Description: Model that writes the standard Ask Astro Pulse answers included in Pro
+  ChatDeepModel:
+    Type: String
+    Default: claude-fable-5-2
+    AllowedValues: [claude-fable-5-2, claude-opus-5-5]
+    Description: Model that writes the paid (Rs 99) deepest-reasoning answers
+  ChatEffort:
+    Type: String
+    Default: high
+    AllowedValues: [medium, high, xhigh, max]
+  ChatMonthlyLimit:
+    Type: Number
+    Default: 5
+    MinValue: 1
+    Description: Questions included per Pro month (admins are unlimited)
 
 Conditions:
   HasAnthropicSecret: !Not [!Equals [!Ref AnthropicSecretArn, ""]]
@@ -376,6 +400,61 @@ Resources:
         PushTest:
           Type: HttpApi
           Properties: { ApiId: !Ref HttpApi, Path: /api/push/test, Method: POST }
+
+  # ---------------------------------------------------------------- Ask Astro Pulse (chat)
+  ChatFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers.chat.handler
+      MemorySize: 512
+      Environment:
+        Variables:
+          CHAT_WORKER_FUNCTION: !Sub "${AWS::StackName}-chat-worker"
+          CHAT_MONTHLY_LIMIT: !Ref ChatMonthlyLimit
+      Policies:
+        - DynamoDBReadPolicy: { TableName: !Ref UsersTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref AlertsTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref LogsTable }
+        - LambdaInvokePolicy: { FunctionName: !Sub "${AWS::StackName}-chat-worker" }
+      Events:
+        Ask:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/chat/ask, Method: POST }
+        Job:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: "/api/chat/job/{id}", Method: GET }
+        History:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/chat/history, Method: GET }
+
+  ChatWorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-chat-worker"
+      Handler: handlers.chat_worker.handler
+      Timeout: 900
+      MemorySize: 1536
+      EventInvokeConfig:
+        MaximumRetryAttempts: 0
+      Environment:
+        Variables:
+          ANTHROPIC_API_KEY: !Ref AnthropicApiKey
+          ANTHROPIC_SECRET_ARN: !Ref AnthropicSecretArn
+          CHAT_MODEL: !Ref ChatModel
+          CHAT_DEEP_MODEL: !Ref ChatDeepModel
+          CHAT_EFFORT: !Ref ChatEffort
+          CHAT_MONTHLY_LIMIT: !Ref ChatMonthlyLimit
+      Policies:
+        - DynamoDBReadPolicy: { TableName: !Ref UsersTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref AlertsTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref LogsTable }
+        - Statement:
+            - Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource: !If
+                - HasAnthropicSecret
+                - !Ref AnthropicSecretArn
+                - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:astropulse-unused"
 
   # ---------------------------------------------------------------- worker
   TransitWorkerFunction:

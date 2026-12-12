@@ -206,8 +206,8 @@ The LLM is called **at most once per person per run**, and only when at least on
 ## Payments (Razorpay) and push notifications
 
 Plans: the first transit report is free; **Plus** (₹51, one-time) unlocks every report, alert emails and
-phone notifications and the full Career and Love readings; **Pro** (₹151) is a 30-day pass that adds the
-AI chat. Gating happens on the server (`handlers/plans.py`), admins always have everything.
+phone notifications and the full Career and Love readings; **Pro** (₹151) is a 30-day pass that adds
+Ask Astro Pulse (see below). Gating happens on the server (`handlers/plans.py`), admins always have everything.
 
 1. In the Razorpay Dashboard copy the **Key ID** and **Key Secret** (Account & Settings → API Keys).
 2. Add a webhook (Account & Settings → Webhooks) pointing to `<ApiUrl>/api/pay/webhook`, with the events
@@ -216,6 +216,44 @@ AI chat. Gating happens on the server (`handlers/plans.py`), admins always have 
    The two secrets are `NoEcho` parameters: type them in your terminal, never commit them.
 
 Push notifications need no setup: the VAPID key pair is created on first use and stored in the alerts table.
+
+## Ask Astro Pulse (question answering)
+
+Pro members ask a personal question ("I have an exam on 20 March, will I pass?", "should I take this partnership
+offer?") and get a verdict with the reasons behind it. Every answer is built in two layers:
+
+1. **The engine** (`backend/src/engine`, no AI) computes five independent pillars of evidence from Swiss Ephemeris:
+   the natal promise (Parashari houses, lords, karakas, D1 to D60 vargas, Vimshopaka, yogas), the KP promise
+   (Placidus cusps, the cuspal sub lord read in four steps, ruling planets), the Vimshottari dasha on the date,
+   transits and the panchang on that date (tara bala, chandra bala), and a KP Prashna chart for the moment of
+   asking (or the 1 to 249 number the user gives). Every line of evidence gets an id (N1, K2, D3, T4, P5, W1).
+   Scores are calibrated against 300 random charts (`engine/calibration.py`), so "Favourable" means better than
+   a typical chart for that question, not a yes by construction.
+2. **The model** reads that dossier and writes the answer. Code checks that every reason cites ids that exist,
+   that timing comes from computed windows, and that the verdict stays within one step of the engine's consensus.
+   One corrective retry, then the engine's own answer (not counted against the user's quota).
+
+Standard answers use `ChatModel` (default `claude-opus-5-5`) and are included in Pro (`ChatMonthlyLimit`, default
+5 a month). A **Deep answer** costs ₹99 per answer through Razorpay and uses `ChatDeepModel` (default
+`claude-fable-5-2`, the deepest reasoning model). A paid answer that ends in a refusal, an error or the engine-only
+fallback gives the credit back. Admins ask free and without a limit. Answers run as a background job (chat worker
+Lambda, up to 15 minutes) that the browser polls, because deep reasoning can outlast the 30-second API limit.
+
+Deploy with the key typed in your terminal (it is a `NoEcho` parameter and never stored in the repo):
+
+```bash
+read -s -p "Anthropic API key: " ANTHROPIC_KEY; echo
+sam deploy ... --parameter-overrides ... AnthropicApiKey=$ANTHROPIC_KEY
+```
+
+`AnthropicSecretArn` (a Secrets Manager secret) also works. Without a key the chat still answers from the engine.
+
+Engine tooling, both offline and free to run:
+
+* `python3 scripts/eval_engine.py`: 43 real-world questions on 12 charts (516 scenarios); checks routing, dates,
+  evidence, calibration balance, timing windows, determinism and that the fallback answer passes the checks.
+* `python3 scripts/calibrate.py --charts 300`: regenerates `engine/calibration.py`. Rerun it after changing how
+  strength or any pillar is scored.
 
 ## Configuration reference (Lambda environment)
 
@@ -230,6 +268,9 @@ Push notifications need no setup: the VAPID key pair is created on first use and
 | `ADMIN_EMAILS` | "" | Admin panel access |
 | `LOG_RETENTION_DAYS` / `LOG_EMAIL_HTML` | 400 / true | Email and audit log retention, and whether to keep each email's HTML |
 | `SESSION_DAYS` | 30 | Login session lifetime |
+| `CHAT_MODEL` / `CHAT_DEEP_MODEL` | claude-opus-5-5 / claude-fable-5-2 | Standard (Pro) and Deep (₹99) answers |
+| `CHAT_EFFORT` / `CHAT_DEEP_EFFORT` | high / high | Reasoning effort for the two answer kinds |
+| `CHAT_MONTHLY_LIMIT` | 5 | Questions included per Pro month |
 
 Each user item can also carry its own `min_severity`.
 

@@ -8,6 +8,7 @@ export interface BirthInput {
   place?: string;
   latitude?: number;
   longitude?: number;
+  timezone?: string;
   ayanamsa?: string;
 }
 
@@ -60,7 +61,7 @@ export function setSession(s: Session | null) {
   window.dispatchEvent(new Event("astropulse-session"));
 }
 
-export class ApiError extends Error { constructor(msg: string, public status: number) { super(msg); } }
+export class ApiError extends Error { constructor(msg: string, public status: number, public data: any = {}) { super(msg); } }
 
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   if (!API_URL) throw new Error("VITE_API_URL is not configured for this build.");
@@ -71,7 +72,7 @@ export async function request<T>(method: string, path: string, body?: unknown): 
   const r = await fetch(`${API_URL}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const data = await r.json().catch(() => ({}));
   if (r.status === 401 && s) setSession(null);
-  if (!r.ok) throw new ApiError(data.error ?? `Request failed (${r.status})`, r.status);
+  if (!r.ok) throw new ApiError(data.error ?? `Request failed (${r.status})`, r.status, data);
   return data as T;
 }
 const post = <T,>(path: string, body: unknown) => request<T>("POST", path, body);
@@ -89,7 +90,10 @@ export interface ChartSummary {
   last_alert_at?: string; alerts_sent?: number; lagna?: string; moon?: string;
   birth: { date: string; time: string; place?: string; latitude: number | string; longitude: number | string; timezone?: string; ayanamsa?: string; name?: string };
 }
-export interface Plan { level: Level; basic: boolean; premium_until: string | null; admin?: boolean; comp?: boolean; prices?: { basic: number; premium: number }; key_id?: string; payments_enabled?: boolean; premium_days?: number }
+export interface Plan {
+  level: Level; basic: boolean; premium_until: string | null; admin?: boolean; comp?: boolean; deep_credits?: number;
+  prices?: { basic: number; premium: number; deep?: number }; key_id?: string; payments_enabled?: boolean; premium_days?: number;
+}
 export interface Me { email: string; is_admin: boolean; charts: ChartSummary[]; plan?: Plan }
 export const getMe = () => request<Me>("GET", "/api/me");
 export const getMyChart = (id: string) => request<Blueprint & { chart: ChartSummary }>("GET", `/api/me/charts/${id}`);
@@ -145,7 +149,8 @@ export async function searchPlaces(q: string, signal?: AbortSignal): Promise<Pla
 
 // ---------------------------------------------------------------- plans, payments, push
 export const getPlan = () => request<Plan>("GET", "/api/me/plan");
-export const createOrder = (plan: "basic" | "premium") =>
+export type Product = "basic" | "premium" | "deep";
+export const createOrder = (plan: Product) =>
   post<{ order_id: string; amount: number; currency: string; key_id: string; email: string }>("/api/pay/order", { plan });
 export const verifyPayment = (r: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) =>
   post<Plan & { ok?: boolean; pending?: boolean; message?: string }>("/api/pay/verify", r);
@@ -153,3 +158,36 @@ export const pushKey = () => request<{ public_key: string }>("GET", "/api/push/k
 export const pushSubscribe = (subscription: PushSubscriptionJSON) => post("/api/push/subscribe", { subscription });
 export const pushUnsubscribe = (endpoint: string) => post("/api/push/unsubscribe", { endpoint });
 export const pushTest = () => post<{ sent: number }>("/api/push/test", {});
+
+// ---------------------------------------------------------------- Ask Astro Pulse (Pro)
+export type ChatMode = "standard" | "deep";
+export interface ChatReason { point: string; evidence: string[] }
+export interface ChatWindow { period: string; why: string; evidence: string[] }
+export interface ChatAnswer {
+  type: "answer" | "clarify" | "declined";
+  verdict?: string; confidence?: string; headline: string; summary: string;
+  reasons_for?: ChatReason[]; reasons_against?: ChatReason[]; timing?: ChatWindow[];
+  advice?: string[]; remedies?: string[]; caveats?: string[]; engine_only?: boolean; not_counted?: boolean;
+}
+export interface ChatPillar { key: string; name: string; score: number; label: string; weight: number }
+export interface ChatSummary {
+  topic: string; target: string | null; sensitivities: string[]; evidence: Record<string, string>;
+  consensus: { score: number; label: string; agreeing_pillars: string[]; confidence: string };
+  pillars: ChatPillar[];
+  windows: { md: string; ad: string; pd: string; start: string; end: string; score: number; double_transit: boolean; pds?: string[] }[];
+}
+export interface ChatJob {
+  id: string; status: "queued" | "running" | "done" | "error"; stage: string; error?: string | null; mode?: ChatMode;
+  question?: string; answer?: ChatAnswer; summary?: ChatSummary;
+}
+export interface ChatItem { id: string; at: string; question: string; chart_id?: string | null; chart_name?: string | null; topic?: string; mode?: ChatMode; answer: ChatAnswer | null }
+export interface AskBody {
+  question: string; mode: ChatMode; chart_id?: string; birth?: BirthInput; horary_number?: number;
+  place?: { latitude: number; longitude: number; name: string };
+}
+export interface AskResult { job_id: string; used: number; limit: number | null; mode: ChatMode; deep_credits: number }
+export const chat = {
+  ask: (b: AskBody) => post<AskResult>("/api/chat/ask", b),
+  job: (id: string) => request<ChatJob>("GET", `/api/chat/job/${encodeURIComponent(id)}`),
+  history: () => request<{ items: ChatItem[]; used: number; limit: number | null; deep_credits: number }>("GET", "/api/chat/history"),
+};
