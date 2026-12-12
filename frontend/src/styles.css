@@ -763,14 +763,14 @@ button.sav-col:hover { transform: translateY(-3px); box-shadow: none; }
 @media (max-width: 760px) { .access-add { flex-direction: column; } .access-row { flex-wrap: wrap; } .access-meta { width: 100%; padding-left: 28px; } }
 
 /* ---------- Ask Astro Pulse ---------- */
-.tabs { grid-template-columns: repeat(5, 1fr); }
+.tabs { grid-template-columns: repeat(var(--n, 5), 1fr); }
 .tabs .t-short { display: none; }
 .tabs button.t-ask:not(.on) { color: var(--gold); }
 @media (max-width: 760px) {
-  .tabs { grid-template-columns: repeat(5, 1fr); gap: 2px; padding: 4px; }
+  .tabs { grid-template-columns: repeat(var(--n, 5), 1fr); gap: 2px; padding: 4px; }
   .tabs button { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 7px 2px; font-size: 12px; line-height: 1.2; }
   .tabs .t-icon { font-size: 17px; }
-  .tabs .t-long { display: none; } .tabs .t-short { display: inline; }
+  .tabs .t-long { display: none; } .tabs .t-short { display: inline; font-size: 12.5px; }
 }
 .tab-next button.ask-next { border-color: rgba(255, 207, 107, .55); color: var(--gold); }
 
@@ -877,3 +877,46 @@ button.sav-col:hover { transform: translateY(-3px); box-shadow: none; }
   .ask-think-orb { width: 70px; height: 70px; } .ask-think-orb b { inset: 26px; } .ask-think-orb i:nth-child(2) { inset: 9px; } .ask-think-orb i:nth-child(3) { inset: 17px; }
   .ask .card { scroll-margin-top: 165px; } .ask-anchor { scroll-margin-top: 165px; }
 }
+
+/* ---------- deep life readings (career, money, love) ---------- */
+.life-hero.money .life-icon { background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, .25), rgba(255, 207, 107, .4) 60%, transparent); box-shadow: 0 0 40px -8px rgba(255, 207, 107, .9); }
+.life-h { margin: 0 0 10px; color: var(--accent2); font-size: 16px; }
+.life-next { margin: 12px 0 0; }
+.life-note { text-align: center; margin: 8px 0 0; }
+.ranked { list-style: none; padding: 0; margin: 0; counter-reset: rk; display: grid; gap: 12px; }
+.ranked > li { counter-increment: rk; padding: 12px 14px 12px 46px; position: relative; border-radius: 14px; background: rgba(255, 255, 255, .03); border: 1px solid var(--line); }
+.ranked > li::before { content: counter(rk); position: absolute; left: 12px; top: 12px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: 600 12px var(--display); background: rgba(139, 125, 255, .18); color: var(--ink); }
+.ranked > li.top { border-color: rgba(34, 211, 238, .45); background: linear-gradient(120deg, rgba(34, 211, 238, .08), rgba(124, 92, 255, .06)); }
+.ranked > li.top::before { background: var(--grad); background-size: 250% 100%; color: #fff; }
+.ranked-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: space-between; }
+.ranked p { margin: 6px 0 0; font-size: 13px; }
+.ranked .why { margin: 6px 0 0; padding-left: 16px; font-size: 13px; color: #d6d2f0; } .ranked .why li { margin: 3px 0; }
+.bar { height: 5px; border-radius: 99px; background: rgba(255, 255, 255, .07); margin-top: 8px; overflow: hidden; }
+.bar span { display: block; height: 100%; border-radius: inherit; background: var(--grad); background-size: 250% 100%; animation: flow 10s linear infinite; }
+.fit { display: inline-block; font-size: 11.5px; padding: 2px 10px; border-radius: 99px; border: 1px solid var(--line2); color: var(--muted); background: rgba(255, 255, 255, .05); white-space: nowrap; }
+.fit.f-excellent-fit, .fit.f-main-source, .fit.s-very-strong, .fit.r-peak { color: #86efac; border-color: rgba(74, 222, 128, .45); background: rgba(74, 222, 128, .1); }
+.fit.f-strong-fit, .fit.f-strong-source, .fit.s-strong, .fit.r-good { color: #67e8f9; border-color: rgba(34, 211, 238, .4); background: rgba(34, 211, 238, .08); }
+.fit.f-good-fit, .fit.f-supporting-source, .fit.s-good, .fit.r-steady { color: #c4b5fd; border-color: rgba(139, 125, 255, .4); background: rgba(139, 125, 255, .1); }
+.fit.s-moderate, .fit.s-modest, .fit.r-slow, .fit.f-flavour { color: #fcd34d; border-color: rgba(251, 191, 36, .35); background: rgba(251, 191, 36, .08); }
+.fit.r-testing { color: #fca5a5; border-color: rgba(248, 113, 113, .4); background: rgba(248, 113, 113, .1); }
+.windows { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.windows > li { padding: 12px 14px; border-radius: 14px; background: rgba(255, 255, 255, .03); border: 1px solid var(--line); border-left: 3px solid var(--accent2); }
+.windows p { margin: 6px 0 0; font-size: 13.5px; color: #d6d2f0; }
+.w-when { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.w-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.small { font-size: 12.5px; margin: 10px 0 0; }
+.chapters { list-style: none; margin: 0; padding: 0 0 0 18px; border-left: 2px solid var(--line2); display: grid; gap: 12px; }
+.chapters > li { position: relative; padding-left: 8px; }
+.chapters > li::before { content: ""; position: absolute; left: -26px; top: 6px; width: 12px; height: 12px; border-radius: 50%; background: var(--dim); box-shadow: 0 0 0 3px rgba(5, 4, 15, .9); }
+.chapters > li.r-peak::before { background: var(--ok); box-shadow: 0 0 0 3px rgba(5, 4, 15, .9), 0 0 14px rgba(74, 222, 128, .8); }
+.chapters > li.r-good::before { background: var(--accent2); }
+.chapters > li.r-steady::before { background: var(--accent); }
+.chapters > li.r-slow::before { background: var(--warn); }
+.chapters > li.r-testing::before { background: var(--bad); }
+.c-when { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.chapters p { margin: 4px 0 2px; font-size: 13.5px; color: #d6d2f0; }
+.profile { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 0; }
+.profile > div { padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, .03); border: 1px solid var(--line); }
+.profile dt { font: 600 12px var(--display); color: var(--accent3); text-transform: uppercase; letter-spacing: .06em; }
+.profile dd { margin: 4px 0 0; font-size: 14px; }
+@media (max-width: 760px) { .ranked > li { padding: 10px 12px 10px 40px; } .ranked > li::before { left: 9px; top: 10px; } .windows > li { padding: 10px 12px; } }

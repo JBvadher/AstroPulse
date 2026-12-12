@@ -1,4 +1,4 @@
-import { ReactNode, useMemo, useState } from "react";
+import { CSSProperties, ReactNode, useMemo, useState } from "react";
 import { Blueprint, EventAnalysis } from "../lib/api";
 import { Insight, insights, periodGuide, welcome } from "../lib/insights";
 import { Ashtakavarga } from "./Ashtakavarga";
@@ -12,11 +12,12 @@ import { Locked, Plans } from "./Plans";
 import { atLeast, usePlan } from "../lib/plan";
 import { AskChat } from "./AskChat";
 
-type Tab = "chart" | "numbers" | "career" | "love" | "ask";
+type Tab = "chart" | "numbers" | "career" | "money" | "love" | "ask";
 const TABS: { id: Tab; label: string; short: string; icon: string; next: string }[] = [
   { id: "chart", label: "Chart analysis", short: "Chart", icon: "🪐", next: "See chart analysis" },
   { id: "numbers", label: "Numerology", short: "Numbers", icon: "🔢", next: "See numerology" },
   { id: "career", label: "Career", short: "Career", icon: "💼", next: "See career" },
+  { id: "money", label: "Money", short: "Money", icon: "💰", next: "See money" },
   { id: "love", label: "Love", short: "Love", icon: "💞", next: "See love" },
   { id: "ask", label: "Ask Astro Pulse", short: "Ask", icon: "✦", next: "Ask Astro Pulse a question" },
 ];
@@ -38,6 +39,7 @@ export function Results({ data, greet = false, actions, chartId }: { data: Bluep
   const paid = atLeast(level, "basic");
   const pick = (t: Tab) => { setTab(t); document.querySelector(".tabs")?.scrollIntoView({ behavior: "smooth", block: "start" }); };
   const take = (i: number) => notes[i] && <InsightCard key={i} n={notes[i]} />;
+  const tabs = TABS.filter((t) => t.id !== "money" || data.life?.money); // older servers send no money reading
   return (
     <div className="results">
       {data.message && <div className={`notice ${data.email_sent === false ? "warn" : ""}`}>{data.message}</div>}
@@ -52,8 +54,8 @@ export function Results({ data, greet = false, actions, chartId }: { data: Bluep
         </div>
       )}
 
-      <div className="tabs" role="tablist">
-        {TABS.map((t) => (
+      <div className="tabs" role="tablist" style={{ ["--n" as string]: tabs.length } as CSSProperties}>
+        {tabs.map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} className={`${tab === t.id ? "on" : ""} t-${t.id}`} onClick={() => pick(t.id)}>
             <span className="t-icon" aria-hidden="true">{t.icon}</span> <span className="t-long">{t.label}</span><span className="t-short">{t.short}</span>
           </button>
@@ -62,7 +64,7 @@ export function Results({ data, greet = false, actions, chartId }: { data: Bluep
 
       {tab === "numbers" && <Numerology date={natal.birth.local_iso.slice(0, 10)} name={natal.name} />}
       {tab === "ask" && <AskChat data={data} chartId={chartId ?? (data as Blueprint & { chart?: { user_id: string } }).chart?.user_id} />}
-      {(tab === "career" || tab === "love") && <LifeArea key={tab} data={data} kind={tab} paid={paid} />}
+      {(tab === "career" || tab === "money" || tab === "love") && <LifeArea key={tab} data={data} kind={tab} paid={paid} />}
       {tab === "chart" && <>
       <div className={`card reveal period ${guide.tone}`}>
         <span className="eyebrow">Your current period</span>
@@ -164,7 +166,7 @@ export function Results({ data, greet = false, actions, chartId }: { data: Bluep
       </>}
 
       <div className="tab-next">
-        {TABS.filter((t) => t.id !== tab).map((t) => <button key={t.id} className={`ghost ${t.id === "ask" ? "ask-next" : ""}`} onClick={() => pick(t.id)}>{t.icon} {t.next}</button>)}
+        {tabs.filter((t) => t.id !== tab).map((t) => <button key={t.id} className={`ghost ${t.id === "ask" ? "ask-next" : ""}`} onClick={() => pick(t.id)}>{t.icon} {t.next}</button>)}
       </div>
       {actions}
       <Quote />

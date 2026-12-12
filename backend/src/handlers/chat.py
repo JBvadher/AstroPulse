@@ -192,13 +192,14 @@ def handler(event, _context):
         try:
             boto3.client("lambda").invoke(FunctionName=os.environ["CHAT_WORKER_FUNCTION"], InvocationType="Event",
                                           Payload=json.dumps({"job_id": job_id}).encode())
-        except Exception as exc:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 - the details go to the logs, never to the browser
             common.log.exception("chat worker invoke failed")
             give_back(email, month, mode)
             common.alerts_table().update_item(Key={"pk": f"chatjob#{job_id}", "sk": "job"},
                                               UpdateExpression="SET #s = :e, #er = :m",
                                               ExpressionAttributeNames={"#s": "status", "#er": "error"},
-                                              ExpressionAttributeValues={":e": "error", ":m": str(exc)[:200]})
+                                              ExpressionAttributeValues={":e": "error", ":m": "The answer service was busy. "
+                                                                         "This question was not counted."})
             return common.response(503, {"error": "The answer service is busy. Please try again in a minute."})
         activity.audit("chat_ask", email, chart_id or None, common.client_ip(event), mode=mode)
         return common.response(202, {"job_id": job_id, "used": usage(email), "mode": mode,

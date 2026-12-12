@@ -19,6 +19,23 @@ from . import common
 
 _CFG = {"pk": "cfg#vapid", "sk": "vapid"}
 _cache: dict = {}
+MAX_DEVICES = 10
+# The server POSTs to whatever endpoint a browser hands it, so only the browsers' own push services are accepted
+# (list from github.com/pushpad/known-push-services): anything else would let a user make our Lambda call any URL.
+PUSH_HOSTS = {"fcm.googleapis.com", "android.googleapis.com", "jmt17.google.com", "updates.push.services.mozilla.com"}
+PUSH_SUFFIXES = (".notify.windows.com", ".push.apple.com")
+
+
+def allowed_endpoint(endpoint: str) -> bool:
+    from urllib.parse import urlsplit
+    try:
+        u = urlsplit(endpoint)
+        port = u.port
+    except ValueError:
+        return False
+    host = (u.hostname or "").lower()
+    return (u.scheme == "https" and not u.username and not u.password and port in (None, 443)
+            and (host in PUSH_HOSTS or host.endswith(PUSH_SUFFIXES)))
 
 
 def _b64(b: bytes) -> str:
@@ -49,10 +66,15 @@ def keys() -> dict:
 def subscribe(email: str, sub: dict) -> None:
     endpoint = str(sub.get("endpoint", ""))
     k = sub.get("keys") or {}
-    if not endpoint.startswith("https://") or len(endpoint) > 1000 or not k.get("p256dh") or not k.get("auth"):
+    if len(endpoint) > 1000 or not allowed_endpoint(endpoint) or not k.get("p256dh") or not k.get("auth") \
+            or len(str(k["p256dh"])) > 200 or len(str(k["auth"])) > 100:
         raise ValueError("Invalid push subscription")
+    sk = hashlib.sha256(endpoint.encode()).hexdigest()
+    have = subscriptions(email)
+    if len(have) >= MAX_DEVICES and sk not in {h["sk"] for h in have}:
+        raise ValueError(f"Notifications are already on for {MAX_DEVICES} devices. Turn one off first.")
     common.alerts_table().put_item(Item={
-        "pk": f"push#{email}", "sk": hashlib.sha256(endpoint.encode()).hexdigest(),
+        "pk": f"push#{email}", "sk": sk,
         "sub": json.dumps({"endpoint": endpoint, "keys": {"p256dh": k["p256dh"], "auth": k["auth"]}}),
         "created_at": common.now_utc().isoformat(),
     })

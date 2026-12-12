@@ -118,6 +118,54 @@ def set_comp(email: str, on: bool, by: str) -> None:
     activity.audit("free_access_on" if on else "free_access_off", email, None, None, by=by)
 
 
+def move_account(old: str, new: str) -> None:
+    """An email change carries everything with it: the plan (merged with anything the new address already has), free
+    access, the renewal reminder, this month's question count, chat history and phone notifications."""
+    from boto3.dynamodb.conditions import Key
+    old, new = old.strip().lower(), new.strip().lower()
+    t = common.alerts_table()
+    a = t.get_item(Key=_key(old)).get("Item")
+    if a:
+        b = t.get_item(Key=_key(new)).get("Item") or {}
+        merged = {**{k: v for k, v in a.items() if k not in ("pk", "sk")},
+                  **{k: v for k, v in b.items() if k not in ("pk", "sk")}, **_key(new)}
+        merged["deep_credits"] = int(a.get("deep_credits", 0) or 0) + int(b.get("deep_credits", 0) or 0)
+        for flag in ("basic", "comp"):
+            if a.get(flag) or b.get(flag):
+                merged[flag] = True
+        ends = [datetime.fromisoformat(x) for x in (a.get("premium_until"), b.get("premium_until")) if x]
+        if ends:
+            merged["premium_until"] = max(ends).isoformat()
+        t.put_item(Item=merged)
+        t.delete_item(Key=_key(old))
+        if ends and max(ends) - timedelta(days=3) > common.now_utc():
+            until = max(ends)
+            t.put_item(Item={"pk": f"remind#{(until - timedelta(days=3)).date().isoformat()}", "sk": new,
+                             "until": until.isoformat(), "ttl": int((until + timedelta(days=7)).timestamp())})
+    comp = t.get_item(Key={"pk": "comp#list", "sk": old}).get("Item")
+    if comp:
+        t.put_item(Item={**comp, "sk": new})
+        t.delete_item(Key={"pk": "comp#list", "sk": old})
+    month = common.now_utc().strftime("%Y-%m")
+    used = t.get_item(Key={"pk": f"chatq#{old}", "sk": month}).get("Item")
+    if used and int(used.get("count", 0) or 0):
+        t.update_item(Key={"pk": f"chatq#{new}", "sk": month}, UpdateExpression="ADD #c :n SET #t = :ttl",
+                      ExpressionAttributeNames={"#c": "count", "#t": "ttl"},
+                      ExpressionAttributeValues={":n": int(used["count"]), ":ttl": int(used.get("ttl", 0) or 0)})
+    for prefix in ("chat#", "push#"):  # chat history and notification devices
+        kw = {"KeyConditionExpression": Key("pk").eq(f"{prefix}{old}")}
+        while True:
+            page = t.query(**kw)
+            for item in page.get("Items", []):
+                t.put_item(Item={**item, "pk": f"{prefix}{new}"})
+                t.delete_item(Key={"pk": item["pk"], "sk": item["sk"]})
+            if "LastEvaluatedKey" not in page:
+                break
+            kw["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+    from . import activity
+    activity.audit("account_moved", new, None, None, old_email=old)
+
+
 def comp_emails() -> list[str]:
     from boto3.dynamodb.conditions import Key
     t = common.alerts_table()

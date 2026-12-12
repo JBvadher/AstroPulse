@@ -8,7 +8,7 @@ const ROWS: [string, boolean | string, boolean | string, boolean | string][] = [
   ["Live transits on your chart and current period guide", true, true, true],
   ["Numerology and Lo Shu grid", true, true, true],
   ["Full transit reports (meaning, timeline, do's, don'ts, remedies)", "First one", "All", "All"],
-  ["Career and Love readings", "Basics", "Complete", "Complete"],
+  ["Career, Money and Love readings with dated windows", "Overview", "Complete", "Complete"],
   ["Email alert before every transit that matters", false, true, true],
   ["Phone notifications", false, true, true],
   ["Ask Astro Pulse: questions about your own chart, answered with cited reasons", false, false, "5 a month"],

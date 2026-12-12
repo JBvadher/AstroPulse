@@ -36,6 +36,25 @@ export interface EventAnalysis {
 }
 export interface UpcomingEvent { id: string; type: string; title: string; summary: string; severity: number; exact_utc: string; tags: string[]; analysis?: EventAnalysis | null; locked?: boolean }
 export type Level = "free" | "basic" | "premium";
+export type LifeKind = "career" | "money" | "love";
+export interface LifeWindow {
+  start: string; end: string; age: number; lords: string; open_now: boolean; double_transit: boolean;
+  items: { kind: string; label: string; strength: string; double_transit: boolean }[];
+  kind: string; label: string; strength: string; text: string; why?: string;
+}
+export interface LifeChapter { start: string; end: string; lords: string; rating: "peak" | "good" | "steady" | "slow" | "testing"; label: string; text: string }
+export interface LifeReading {
+  area: LifeKind; headline: string; summary: string[]; locked?: false;
+  ranked: { name: string; fit?: string; pct?: number; examples?: string; why?: string[]; text?: string }[]; ranked_title: string;
+  type: { title: string; items: { key: string; label: string; score: number; why: string[] }[] } | null;
+  windows: LifeWindow[]; timeline: LifeChapter[]; sections: { title: string; items: string[] }[]; evidence: string[];
+  promise: number; married_note?: string;
+}
+/** What the free plan receives: the details are never sent. */
+export interface LifeTeaser {
+  area: LifeKind; headline: string; summary: string[]; locked: true; ranked_title: string; ranked: { name: string }[];
+  next_window: { label: string; month: string; open_now?: boolean } | null; sections: { title: string }[];
+}
 export interface Blueprint {
   natal: Natal;
   transits: {
@@ -47,6 +66,7 @@ export interface Blueprint {
   message?: string;
   email_sent?: boolean;
   plan?: Level;
+  life?: Record<LifeKind, LifeReading | LifeTeaser> | null;
 }
 
 // ---------------------------------------------------------------- session
