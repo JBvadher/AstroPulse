@@ -7,6 +7,7 @@ GET  /api/admin/emails?days=7       email log (kind, recipient, subject, events,
 GET  /api/admin/email?pk=&sk=       one logged email incl. the exact HTML that was sent
 GET  /api/admin/audit?days=7        signups, logins, confirmations, changes, unsubscribes, bounces, errors
 GET  /api/admin/runs                last 60 transit-worker runs
+GET  /api/admin/chats?days=30       chat answers with model, tokens and AWS cost, plus totals
 POST /api/admin/run-worker          trigger a worker run now
 GET  /api/admin/access              everyone (unique emails) with their plan, plus the free-access list
 POST /api/admin/access {emails, free}  give or remove free full access (friends and family)
@@ -77,6 +78,37 @@ def _strip_html(items):
         i.pop("html_gz", None)
         i.pop("ttl", None)
     return items
+
+
+def chats(days: int) -> dict:
+    """Every chat message answered in the last `days` days, with what it cost (AWS list prices, USD)."""
+    rows = []
+    for pk in activity.date_keys(days, "chatlog"):
+        rows += _query_all(pk)
+    rows = _strip_html(rows)
+    rows.sort(key=lambda r: r.get("sk", ""), reverse=True)
+
+    def usd(r) -> float:
+        try:
+            return float(r.get("cost_usd") or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    by_mode: dict[str, dict] = {}
+    for r in rows:
+        m = by_mode.setdefault(r.get("mode") or "standard", {"messages": 0, "usd": 0.0})
+        m["messages"] += 1
+        m["usd"] += usd(r)
+    total = sum(usd(r) for r in rows)
+    parts = sum(int(r.get("parts") or 1) for r in rows)
+    return {
+        "totals": {"messages": len(rows), "questions": parts, "usd": round(total, 4),
+                   "usd_per_message": round(total / len(rows), 4) if rows else 0,
+                   "usd_per_question": round(total / parts, 4) if parts else 0,
+                   "engine_only": sum(1 for r in rows if r.get("engine_only")),
+                   "by_mode": {k: {"messages": v["messages"], "usd": round(v["usd"], 4)} for k, v in by_mode.items()}},
+        "chats": json.loads(json.dumps(rows[:500], default=common.json_default)),
+    }
 
 
 def overview():
@@ -204,6 +236,9 @@ def handler(event, _context):
 
     if path == "/api/admin/runs":
         return common.response(200, {"runs": json.loads(json.dumps(_strip_html(_query_all("run", limit=60)), default=common.json_default))})
+
+    if path == "/api/admin/chats":
+        return common.response(200, chats(_days(event, default=30)))
 
     if path == "/api/admin/run-worker" and method == "POST":
         import boto3

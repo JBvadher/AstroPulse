@@ -8,7 +8,7 @@ const FEATURES = {
     "Full report for every upcoming transit, not just the first",
     "Email alerts before each event, switch on or off anytime",
     "Notifications on your phone",
-    "Complete Career and Love readings",
+    "Complete Career, Money and Love readings with dated windows",
   ],
   premium: [
     "Everything in Plus",

@@ -89,8 +89,13 @@ def handler(event, _context):
     if path == "/api/me/email/verify" and method == "POST":
         data = common.parse_json_body(event)
         new = str(data.get("new_email", "")).strip().lower()
+        if not common.EMAIL_RE.match(new):
+            return common.response(400, {"error": "Enter a valid email address."})
+        if auth.too_many_failures(new):
+            return common.response(429, {"error": "Too many wrong codes. Please try again later."})
         item = auth.check_code(new, "change", str(data.get("code", "")))
         if not item or item.get("old_email") != email:
+            auth.record_failure(new)
             return common.response(400, {"error": "That code is wrong or expired."})
         users = common.users_table()
         moved = 0
@@ -100,6 +105,10 @@ def handler(event, _context):
             moved += 1
         common.alerts_table().update_item(Key=session["_key"], UpdateExpression="SET email = :e",
                                           ExpressionAttributeValues={":e": new})
+        try:
+            plans.move_account(email, new)  # the plan, chat history and devices follow the address
+        except Exception:  # noqa: BLE001 - the charts and session already moved; log and let support fix the rest
+            common.log.exception("moving the plan to the new email failed")
         activity.audit("email_changed", new, ip=ip, old_email=email, charts=moved)
         return common.response(200, {"ok": True, "email": new, "is_admin": auth.is_admin(new), "charts": charts_for(new)})
 

@@ -36,6 +36,25 @@ export interface EventAnalysis {
 }
 export interface UpcomingEvent { id: string; type: string; title: string; summary: string; severity: number; exact_utc: string; tags: string[]; analysis?: EventAnalysis | null; locked?: boolean }
 export type Level = "free" | "basic" | "premium";
+export type LifeKind = "career" | "money" | "love";
+export interface LifeWindow {
+  start: string; end: string; age: number; lords: string; open_now: boolean; double_transit: boolean;
+  items: { kind: string; label: string; strength: string; double_transit: boolean }[];
+  kind: string; label: string; strength: string; text: string; why?: string;
+}
+export interface LifeChapter { start: string; end: string; lords: string; rating: "peak" | "good" | "steady" | "slow" | "testing"; label: string; text: string }
+export interface LifeReading {
+  area: LifeKind; headline: string; summary: string[]; locked?: false;
+  ranked: { name: string; fit?: string; pct?: number; examples?: string; why?: string[]; text?: string }[]; ranked_title: string;
+  type: { title: string; items: { key: string; label: string; score: number; why: string[] }[] } | null;
+  windows: LifeWindow[]; timeline: LifeChapter[]; sections: { title: string; items: string[] }[]; evidence: string[];
+  promise: number; married_note?: string;
+}
+/** What the free plan receives: the details are never sent. */
+export interface LifeTeaser {
+  area: LifeKind; headline: string; summary: string[]; locked: true; ranked_title: string; ranked: { name: string }[];
+  next_window: { label: string; month: string; open_now?: boolean } | null; sections: { title: string }[];
+}
 export interface Blueprint {
   natal: Natal;
   transits: {
@@ -47,6 +66,7 @@ export interface Blueprint {
   message?: string;
   email_sent?: boolean;
   plan?: Level;
+  life?: Record<LifeKind, LifeReading | LifeTeaser> | null;
 }
 
 // ---------------------------------------------------------------- session
@@ -121,6 +141,11 @@ export function lastBirth(): BirthInput | null {
 export function forgetBirth() { localStorage.removeItem(LAST_KEY); }
 
 // ---------------------------------------------------------------- admin
+export interface ChatCostTotals {
+  messages: number; questions: number; usd: number; usd_per_message: number; usd_per_question: number; engine_only: number;
+  by_mode: Record<string, { messages: number; usd: number }>;
+}
+
 export const admin = {
   overview: () => request<any>("GET", "/api/admin/overview"),
   subscribers: () => request<{ subscribers: any[] }>("GET", "/api/admin/subscribers"),
@@ -129,6 +154,7 @@ export const admin = {
   email: (pk: string, sk: string) => request<{ email: any; html: string | null }>("GET", `/api/admin/email?pk=${encodeURIComponent(pk)}&sk=${encodeURIComponent(sk)}`),
   audit: (days: number) => request<{ audit: any[] }>("GET", `/api/admin/audit?days=${days}`),
   runs: () => request<{ runs: any[] }>("GET", "/api/admin/runs"),
+  chats: (days: number) => request<{ totals: ChatCostTotals; chats: any[] }>("GET", `/api/admin/chats?days=${days}`),
   runWorker: () => post<{ message: string }>("/api/admin/run-worker", {}),
   access: () => request<{ people: { email: string; charts: number; level: Level; comp: boolean; admin: boolean; premium_until?: string | null }[] }>("GET", "/api/admin/access"),
   setAccess: (emails: string[], free: boolean) => post<{ changed: number }>("/api/admin/access", { emails, free }),

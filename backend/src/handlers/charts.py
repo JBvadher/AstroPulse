@@ -1,8 +1,10 @@
 """Chart pipeline shared by the API and the worker."""
 from __future__ import annotations
 
+import logging
 from datetime import timedelta
 
+from engine import lifeareas
 from engine.jyotish_core import build_natal_chart
 from engine.synthesizer import deterministic_report
 from engine.transit_scanner import Sky, current_transits, scan_user
@@ -45,8 +47,20 @@ def blueprint_response(natal: dict, now, level: str = "premium") -> dict:
             else {**e.to_dict(), "analysis": None, "locked": True}
             for i, e in enumerate(sorted(ups, key=lambda e: e.exact_utc))
         ],
+        "life": _life(natal, now, level),
         "plan": level,
     }
+
+
+def _life(natal: dict, now, level: str) -> dict | None:
+    """Deep career, money and love readings. The free plan gets a teaser (headline, overview, top items by name and
+    when the next window opens); the details are computed here, never sent, so they cannot be read from the page."""
+    try:
+        r = lifeareas.readings(natal, now)
+    except Exception:  # noqa: BLE001 - the chart must still render if a life reading fails
+        logging.getLogger().exception("life-area readings failed")
+        return None
+    return {k: lifeareas.teaser(v) for k, v in r.items()} if level == "free" else r
 
 
 def _analysis(event, natal: dict) -> dict | None:

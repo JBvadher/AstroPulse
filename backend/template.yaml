@@ -217,7 +217,7 @@ Resources:
     Type: AWS::Serverless::HttpApi
     Properties:
       CorsConfiguration:
-        AllowOrigins: [!Ref AllowedOrigin, "http://localhost:5173"]
+        AllowOrigins: [!Ref AllowedOrigin]
         AllowMethods: [GET, POST, PATCH, DELETE, OPTIONS]
         AllowHeaders: [content-type, authorization]
         MaxAge: 3600

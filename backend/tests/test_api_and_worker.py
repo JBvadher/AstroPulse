@@ -158,6 +158,18 @@ def test_preview_and_sky(aws):
     body = json.loads(r["body"])
     assert body["transits"]["planets"]["Saturn"]["sav"] >= 0 and body["plan"] == "free"
     assert all(e["analysis"] is None for e in body["upcoming"][1:])
+    # life readings: the free plan gets a teaser only; the details are never sent
+    life = body["life"]
+    assert set(life) == {"career", "money", "love"} and all(v["locked"] for v in life.values())
+    assert "windows" not in life["career"] and "timeline" not in life["love"] and "evidence" not in life["money"]
+
+
+def test_paid_plan_gets_full_life_readings(aws):
+    out = json.loads(reg(aws, plan="basic")[0]["body"])
+    life = out["life"]
+    assert not any(v.get("locked") for v in life.values())
+    assert life["career"]["windows"] and life["career"]["timeline"] and life["love"]["ranked"][0]["name"] == "Nature"
+    assert life["money"]["ranked"][0]["fit"] == "Main source"
     r = aws["register"].sky_handler(api_event(method="GET"), None)
     assert set(json.loads(r["body"])["planets"]) >= {"Sun", "Moon", "Rahu", "Ketu"}
 
@@ -222,6 +234,22 @@ def test_code_attempts_are_limited(aws):
         aws["auth"].handler(api_event({"email": "a@example.com", "code": wrong}, path="/api/auth/verify"), None)
     r = aws["auth"].handler(api_event({"email": "a@example.com", "code": code}, path="/api/auth/verify"), None)
     assert r["statusCode"] == 400
+
+
+def test_wrong_codes_are_capped_per_address_per_day(aws, monkeypatch):
+    """Requesting fresh codes doesn't give unlimited guesses: after the daily cap even the right code is refused."""
+    monkeypatch.setattr(aws["auth"], "VERIFY_FAILS_PER_DAY", 6)
+    verify = lambda code: aws["auth"].handler(api_event({"email": "a@example.com", "code": code}, path="/api/auth/verify"), None)
+    for _ in range(2):
+        aws["auth"].handler(api_event({"email": "a@example.com"}, path="/api/auth/start"), None)
+        code = aws["sent"][-1][3].split("Your code is ")[1][:6]
+        wrong = "000000" if code != "000000" else "111111"
+        assert [verify(wrong)["statusCode"] for _ in range(3)] == [400, 400, 400]
+    aws["auth"].handler(api_event({"email": "a@example.com"}, path="/api/auth/start"), None)
+    code = aws["sent"][-1][3].split("Your code is ")[1][:6]
+    assert verify(code)["statusCode"] == 429
+    # other addresses are unaffected
+    assert login(aws, "b@example.com")["email"] == "b@example.com"
 
 
 def test_reviewer_test_account_signs_in_with_password(aws, monkeypatch):
@@ -307,9 +335,29 @@ def test_signed_in_registration_is_active_and_editable(aws):
     assert aws["common"].users_table().get_item(Key={"user_id": uid})["Item"]["email"] == "asha.new@example.com"
     me = json.loads(aws["account"].handler(api_event(method="GET", path="/api/me", token=tok), None)["body"])
     assert me["email"] == "asha.new@example.com" and len(me["charts"]) == 1
+    # what she paid for follows her to the new address
+    assert me["plan"]["level"] == "basic" and aws["plans"].get_plan("asha@example.com")["level"] == "free"
 
     r = aws["account"].handler(api_event(method="DELETE", path=p, token=tok), None)
     assert r["statusCode"] == 200 and not aws["common"].users_table().get_item(Key={"user_id": uid}).get("Item")
+
+
+def test_email_change_moves_plan_chat_and_devices(aws):
+    plans, t = aws["plans"], aws["common"].alerts_table()
+    plans.grant("old@example.com", "premium", "pay_p", 15100, "test")
+    plans.grant("old@example.com", "deep", "pay_d", 9900, "test")
+    plans.grant("new@example.com", "deep", "pay_d2", 9900, "test")  # the new address already had a credit
+    month = aws["common"].now_utc().strftime("%Y-%m")
+    t.put_item(Item={"pk": "chatq#old@example.com", "sk": month, "count": 3})
+    t.put_item(Item={"pk": "chat#old@example.com", "sk": "2026-12-01T10:00:00#a", "question": "Will I pass?"})
+    t.put_item(Item={"pk": "push#old@example.com", "sk": "abc", "sub": "{}"})
+    plans.move_account("old@example.com", "New@Example.com")
+    p = plans.get_plan("new@example.com")
+    assert p["level"] == "premium" and p["deep_credits"] == 2 and plans.get_plan("old@example.com")["level"] == "free"
+    assert int(t.get_item(Key={"pk": "chatq#new@example.com", "sk": month})["Item"]["count"]) == 3  # no fresh allowance
+    assert t.get_item(Key={"pk": "chat#new@example.com", "sk": "2026-12-01T10:00:00#a"}).get("Item")
+    assert not t.get_item(Key={"pk": "chat#old@example.com", "sk": "2026-12-01T10:00:00#a"}).get("Item")
+    assert t.get_item(Key={"pk": "push#new@example.com", "sk": "abc"}).get("Item")
 
 
 def test_admin_panel(aws, monkeypatch):
@@ -452,6 +500,28 @@ def test_push_keys_subscribe_and_send(aws, monkeypatch):
     assert json.loads(calls[0][0][1])["title"] == "Saturn enters Pisces"
     pay.handler(api_event({"endpoint": sub["endpoint"]}, path="/api/push/unsubscribe", token=tok), None)
     assert push.subscriptions("asha@example.com") == []
+
+
+def test_push_only_accepts_browser_push_services(aws, monkeypatch):
+    pay, push = aws["pay"], aws["push"]
+    tok = login(aws, "asha@example.com")["token"]
+
+    def sub(endpoint):
+        r = pay.handler(api_event({"subscription": {"endpoint": endpoint, "keys": {"p256dh": "p", "auth": "a"}}},
+                                  path="/api/push/subscribe", token=tok), None)
+        return r["statusCode"]
+
+    for bad in ("https://evil.example.com/x", "https://fcm.googleapis.com.evil.com/x", "http://fcm.googleapis.com/x",
+                "https://user@fcm.googleapis.com/x", "https://fcm.googleapis.com:8443/x", "https://169.254.169.254/x",
+                "https://notify.windows.com.evil.io/x", "javascript:alert(1)"):
+        assert sub(bad) == 400, bad
+    for good in ("https://wns2-par02p.notify.windows.com/w/?token=abc", "https://web.push.apple.com/QF1",
+                 "https://updates.push.services.mozilla.com/wpush/v2/abc"):
+        assert sub(good) == 200, good
+    monkeypatch.setattr(push, "MAX_DEVICES", 4)
+    assert sub("https://fcm.googleapis.com/fcm/send/4") == 200
+    assert sub("https://fcm.googleapis.com/fcm/send/5") == 400  # device cap
+    assert sub("https://web.push.apple.com/QF1") == 200  # re-subscribing an existing device is fine
 
 
 def test_admin_free_access_for_friends(aws):

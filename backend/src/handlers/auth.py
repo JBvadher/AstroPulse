@@ -24,6 +24,10 @@ from . import activity, common
 SESSION_DAYS = int(os.environ.get("SESSION_DAYS", "30"))
 OTP_TTL = 600
 OTP_MAX_ATTEMPTS = 5
+# Each new code allows 5 tries, so without a daily cap someone could keep requesting codes and guessing; 20 wrong
+# codes a day per address keeps the odds of guessing a 6-digit code negligible.
+VERIFY_FAILS_PER_DAY = 20
+VERIFY_PER_IP_PER_HOUR = 30
 REVIEWER_MIN_LEN = 12
 
 
@@ -90,6 +94,21 @@ def check_code(email: str, purpose: str, code: str) -> dict | None:
         return None
     t.delete_item(Key={"pk": f"otp#{email}", "sk": purpose})
     return item
+
+
+def _fail_key(email: str) -> dict:
+    return {"pk": f"rl#codefail#{email}", "sk": common.now_utc().strftime("%Y-%m-%d")}
+
+
+def too_many_failures(email: str) -> bool:
+    item = common.alerts_table().get_item(Key=_fail_key(email)).get("Item") or {}
+    return int(item.get("hits", 0)) >= VERIFY_FAILS_PER_DAY
+
+
+def record_failure(email: str) -> None:
+    common.alerts_table().update_item(Key=_fail_key(email), UpdateExpression="ADD hits :one SET #t = :ttl",
+                                      ExpressionAttributeNames={"#t": "ttl"},
+                                      ExpressionAttributeValues={":one": 1, ":ttl": int(time.time()) + 2 * 86400})
 
 
 # --- sessions ----------------------------------------------------------------------
@@ -194,9 +213,14 @@ def handler(event, _context):
             err = _reviewer_login(email, data, ip)
             if err:
                 return err
-        elif not check_code(email, "login", str(data.get("code", ""))):
-            activity.audit("login_failed", email, ip=ip)
-            return common.response(400, {"error": "That code is wrong or expired."})
+        else:
+            if common.rate_limited(f"verify-ip#{ip}", VERIFY_PER_IP_PER_HOUR) or too_many_failures(email):
+                activity.audit("rate_limited", email, ip=ip, route="auth/verify")
+                return common.response(429, {"error": "Too many wrong codes. Please try again later."})
+            if not check_code(email, "login", str(data.get("code", ""))):
+                record_failure(email)
+                activity.audit("login_failed", email, ip=ip)
+                return common.response(400, {"error": "That code is wrong or expired."})
         token = create_session(email, ip)
         try:
             activated = activate_pending(email)

@@ -60,8 +60,19 @@ def json_default(o):
     return str(o)
 
 
+# HTML pages served by the API (unsubscribe, confirm) carry tokens in their URL: no framing, no referrer, no scripts.
+HTML_SECURITY_HEADERS = {
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
+                               "frame-ancestors 'none'; base-uri 'none'",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+}
+
+
 def response(status: int, body, content_type: str = "application/json", extra_headers: dict | None = None) -> dict:
-    headers = {"Content-Type": content_type, "Cache-Control": "no-store"}
+    headers = {"Content-Type": content_type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    if content_type.startswith("text/html"):
+        headers.update(HTML_SECURITY_HEADERS)
     if extra_headers:
         headers.update(extra_headers)
     return {
