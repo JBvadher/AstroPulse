@@ -26,7 +26,6 @@ export function Quote() {
         <blockquote>“{q}”</blockquote>
         <figcaption>— {by}</figcaption>
       </div>
-      <button className="link" onClick={() => setI((i + 1) % QUOTES.length)} aria-label="Next quote">Next quote ↻</button>
     </figure>
   );
 }

@@ -118,6 +118,19 @@ def process_user(user: dict, skies: dict, now: datetime) -> dict:
     return {"user": user["user_id"], "sent": len(batch), "writer": writer}
 
 
+def send_pro_reminders(now: datetime) -> int:
+    from engine.email_templates import renewal_email
+    sent = 0
+    for r in plans.due_reminders(now.date()):
+        until = datetime.fromisoformat(r["until"]).strftime("%-d %B %Y")
+        subject, page = renewal_email(until)
+        text = (f"Your Astro Pulse Pro pass ends on {until}. It doesn't renew by itself. "
+                f"Add another month at https://jbvadher.github.io/AstroPulse/#/plans")
+        activity.send_and_log("pro_reminder", r["email"], subject, page, text, store_html=False)
+        sent += 1
+    return sent
+
+
 def handler(event, context):
     started = time.time()
     started_at = now = common.now_utc()
@@ -147,6 +160,10 @@ def handler(event, context):
             stats["errors"] += 1
             errors.append(f"{user.get('user_id')}: {type(exc).__name__}: {str(exc)[:200]}")
             common.log.exception("failed processing user %s", user.get("user_id"))
+    try:
+        stats["pro_reminders"] = send_pro_reminders(now)
+    except Exception:  # noqa: BLE001 - reminders must never break the alert run
+        common.log.exception("pro reminders failed")
     common.log.info("transit run %s", json.dumps(stats))
     if now != started_at:
         stats["as_of"] = now.isoformat()

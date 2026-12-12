@@ -50,8 +50,6 @@ export function Results({ data, greet = false, actions }: { data: Blueprint; gre
         </div>
       )}
 
-      {actions}
-
       <div className="tabs" role="tablist">
         {TABS.map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? "on" : ""} onClick={() => pick(t.id)}>
@@ -165,8 +163,9 @@ export function Results({ data, greet = false, actions }: { data: Blueprint; gre
       <div className="tab-next">
         {TABS.filter((t) => t.id !== tab).map((t) => <button key={t.id} className="ghost" onClick={() => pick(t.id)}>{t.icon} See {t.label.toLowerCase()}</button>)}
       </div>
-      {!atLeast(level, "premium") && <Plans title={paid ? "Ready for Pro?" : "Get every transit report and alert for ₹51"} />}
+      {actions}
       <Quote />
+      {!atLeast(level, "premium") && <Plans title={paid ? "Ready for Pro?" : "Get every transit report and alert for ₹51"} />}
     </div>
   );
 }

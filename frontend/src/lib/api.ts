@@ -89,7 +89,7 @@ export interface ChartSummary {
   last_alert_at?: string; alerts_sent?: number; lagna?: string; moon?: string;
   birth: { date: string; time: string; place?: string; latitude: number | string; longitude: number | string; timezone?: string; ayanamsa?: string; name?: string };
 }
-export interface Plan { level: Level; basic: boolean; premium_until: string | null; admin?: boolean; prices?: { basic: number; premium: number }; key_id?: string; payments_enabled?: boolean; premium_days?: number }
+export interface Plan { level: Level; basic: boolean; premium_until: string | null; admin?: boolean; comp?: boolean; prices?: { basic: number; premium: number }; key_id?: string; payments_enabled?: boolean; premium_days?: number }
 export interface Me { email: string; is_admin: boolean; charts: ChartSummary[]; plan?: Plan }
 export const getMe = () => request<Me>("GET", "/api/me");
 export const getMyChart = (id: string) => request<Blueprint & { chart: ChartSummary }>("GET", `/api/me/charts/${id}`);
@@ -124,6 +124,8 @@ export const admin = {
   audit: (days: number) => request<{ audit: any[] }>("GET", `/api/admin/audit?days=${days}`),
   runs: () => request<{ runs: any[] }>("GET", "/api/admin/runs"),
   runWorker: () => post<{ message: string }>("/api/admin/run-worker", {}),
+  access: () => request<{ people: { email: string; charts: number; level: Level; comp: boolean; admin: boolean; premium_until?: string | null }[] }>("GET", "/api/admin/access"),
+  setAccess: (emails: string[], free: boolean) => post<{ changed: number }>("/api/admin/access", { emails, free }),
 };
 
 export interface Place { label: string; lat: number; lon: number }

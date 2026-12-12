@@ -334,6 +334,9 @@ Resources:
         AdminRun:
           Type: HttpApi
           Properties: { ApiId: !Ref HttpApi, Path: /api/admin/run-worker, Method: POST }
+        AdminAccess:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/admin/access, Method: POST }
 
   PaymentsFunction:
     Type: AWS::Serverless::Function

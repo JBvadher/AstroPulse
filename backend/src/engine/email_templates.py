@@ -234,3 +234,16 @@ def code_email(code: str, purpose: str) -> tuple[str, str]:
     sub = "Use it to sign in and reach your saved charts." if purpose == "login" else "Use it to move your alerts to this address."
     return title, layout(preheader=f"{code} is your Astro Pulse code", eyebrow="One-time code", title=title,
                          subtitle=sub, body=body, footer=footer_html("lahiri", None).split("<br>")[0])
+
+
+def renewal_email(until_text: str) -> tuple[str, str]:
+    """(subject, html) reminding a Pro member that their 30-day pass ends soon."""
+    url = SITE_URL.rstrip("/") + "/#/plans"
+    body = (p(f"Your Astro Pulse Pro pass ends on <b>{until_text}</b>. Pro doesn't renew by itself, so nothing will be charged.", size=15) +
+            p("Add another month to keep asking Astro Pulse about your exams, work, partnerships and relationships. "
+              "Plus features (every report, alerts and phone notifications) stay with you either way.", size=15) +
+            button("Add another month", url))
+    return (f"Your Astro Pulse Pro ends on {until_text}",
+            layout(preheader=f"Your Pro pass ends on {until_text}.", eyebrow="Astro Pulse Pro", title="Your Pro pass ends soon",
+                   subtitle="Extra months stack, so you never lose days.", body=body,
+                   footer=footer_html("lahiri", None).split("<br>")[0]))

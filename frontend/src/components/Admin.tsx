@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { admin } from "../lib/api";
 
-type Tab = "overview" | "subscribers" | "emails" | "audit" | "runs";
+type Tab = "overview" | "subscribers" | "access" | "emails" | "audit" | "runs";
 const dt = (iso?: string) => (iso ? new Date(iso.split("#")[0]).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "–");
 const KIND: Record<string, string> = {
   welcome: "Welcome / blueprint", alert_digest: "Transit alert", code_login: "Login code", code_change: "Email-change code",
@@ -23,9 +23,9 @@ export function Admin() {
       <div className="card toolbar">
         <h2>Admin panel</h2>
         <div className="seg">
-          {(["overview", "subscribers", "emails", "audit", "runs"] as Tab[]).map((t) => (
+          {(["overview", "subscribers", "access", "emails", "audit", "runs"] as Tab[]).map((t) => (
             <button key={t} className={tab === t ? "on" : ""} onClick={() => { setTab(t); setSubId(null); }}>
-              {{ overview: "Overview", subscribers: "Subscribers", emails: "Email log", audit: "Activity", runs: "Worker runs" }[t]}
+              {{ overview: "Overview", subscribers: "Subscribers", access: "Free access", emails: "Email log", audit: "Activity", runs: "Worker runs" }[t]}
             </button>
           ))}
         </div>
@@ -34,6 +34,7 @@ export function Admin() {
         <>
           {tab === "overview" && <Overview />}
           {tab === "subscribers" && <Subscribers onOpen={setSubId} />}
+          {tab === "access" && <Access />}
           {tab === "emails" && <Emails />}
           {tab === "audit" && <Audit />}
           {tab === "runs" && <Runs />}
@@ -137,13 +138,13 @@ function Subscribers({ onOpen }: { onOpen: (id: string) => void }) {
         </div>
       </div>
       <div className="scroll">
-        <table>
+        <table className="rtable">
           <thead><tr><th>Email</th><th>Name</th><th>Status</th><th>Born</th><th>Signed up</th><th>Alerts</th><th>Last alert</th></tr></thead>
           <tbody>
             {rows.map((s) => (
               <tr key={s.user_id} className="click" onClick={() => onOpen(s.user_id)}>
-                <td>{s.email}</td><td>{s.name || "–"}</td><td><span className={`pill ${s.status}`}>{s.status}</span></td>
-                <td>{s.birth?.date} · {s.birth?.place}</td><td>{dt(s.created_at)}</td><td>{s.alerts_sent ?? 0}</td><td>{dt(s.last_alert_at)}</td>
+                <td data-label="Email" className="rt-main">{s.email}</td><td data-label="Name">{s.name || "–"}</td><td data-label="Status"><span className={`pill ${s.status}`}>{s.status}</span></td>
+                <td data-label="Born">{s.birth?.date} · {s.birth?.place}</td><td data-label="Signed up">{dt(s.created_at)}</td><td data-label="Alerts">{s.alerts_sent ?? 0}</td><td data-label="Last alert">{dt(s.last_alert_at)}</td>
               </tr>
             ))}
           </tbody>
@@ -194,16 +195,16 @@ function EmailTable({ rows }: { rows: any[] }) {
   return (
     <>
       <div className="scroll">
-        <table>
+        <table className="rtable">
           <thead><tr><th>Sent</th><th>Type</th><th>To</th><th>Subject</th><th>Status</th><th></th></tr></thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.sk}>
-                <td>{dt(r.sk)}</td><td>{KIND[r.kind] ?? r.kind}</td><td>{r.to}</td>
-                <td>{r.subject}{r.events && <div className="muted">{r.events.map((e: any) => e.title).join(" · ")}</div>}
+                <td data-label="Sent">{dt(r.sk)}</td><td data-label="Type">{KIND[r.kind] ?? r.kind}</td><td data-label="To" className="rt-break">{r.to}</td>
+                <td data-label="Subject" className="rt-main">{r.subject}{r.events && <div className="muted">{r.events.map((e: any) => e.title).join(" · ")}</div>}
                   {r.error && <div className="muted bad">{r.error}</div>}</td>
-                <td><span className={`pill ${r.status}`}>{r.status}</span>{r.feedback && <div className="muted">{r.feedback}</div>}</td>
-                <td>{r.pk && r.kind !== "code_login" && r.kind !== "code_change" &&
+                <td data-label="Status"><span className={`pill ${r.status}`}>{r.status}</span>{r.feedback && <div className="muted">{r.feedback}</div>}</td>
+                <td data-label="" className="rt-action">{r.pk && r.kind !== "code_login" && r.kind !== "code_change" &&
                   <button className="link" onClick={() => admin.email(r.pk, r.sk).then(setPreview)}>View</button>}</td>
               </tr>
             ))}
@@ -259,6 +260,7 @@ const AUDIT: Record<string, string> = {
   login_failed: "Wrong login code", logout: "Logged out", chart_updated: "Edited chart", chart_deleted: "Deleted chart",
   email_changed: "Changed email", unsubscribed: "Unsubscribed", email_bounced: "Email bounced", email_complaint: "Marked as spam",
   email_rejected: "Email rejected", rate_limited: "Rate limited", worker_triggered: "Ran worker manually",
+  payment: "Payment", free_access_on: "Free access given", free_access_off: "Free access removed",
 };
 
 function Audit() {
@@ -269,12 +271,12 @@ function Audit() {
       <div className="toolbar"><h3>Activity log {data && `(${data.audit.length})`}</h3><DaysPicker days={days} setDays={setDays} /></div>
       <Err err={err} />
       <div className="scroll">
-        <table>
+        <table className="rtable">
           <thead><tr><th>When</th><th>What</th><th>Who</th><th>IP</th><th>Details</th></tr></thead>
           <tbody>
             {(data?.audit ?? []).map((a) => (
-              <tr key={a.sk}><td>{dt(a.sk)}</td><td>{AUDIT[a.kind] ?? a.kind}</td><td>{a.email ?? "–"}</td><td>{a.ip ?? "–"}</td>
-                <td className="muted">{a.details ? Object.entries(a.details).map(([k, v]) => `${k}: ${v}`).join(", ") : ""}</td></tr>
+              <tr key={a.sk}><td data-label="When">{dt(a.sk)}</td><td data-label="What" className="rt-main">{AUDIT[a.kind] ?? a.kind}</td><td data-label="Who" className="rt-break">{a.email ?? "–"}</td><td data-label="IP">{a.ip ?? "–"}</td>
+                <td data-label="Details" className="muted rt-break">{a.details ? Object.entries(a.details).map(([k, v]) => `${k}: ${v}`).join(", ") : ""}</td></tr>
             ))}
           </tbody>
         </table>
@@ -298,17 +300,78 @@ function Runs() {
       {msg && <div className="notice">{msg}</div>}
       <Err err={err} />
       <div className="scroll">
-        <table>
+        <table className="rtable">
           <thead><tr><th>Started</th><th>Charts checked</th><th>Emails</th><th>Events</th><th>Errors</th><th>Deferred</th><th>Duration</th></tr></thead>
           <tbody>
             {(data?.runs ?? []).map((r) => (
-              <tr key={r.sk}><td>{dt(r.sk)}</td><td>{r.users}</td><td>{r.emails}</td><td>{r.events}</td>
-                <td className={r.errors ? "bad" : ""} title={(r.error_details ?? []).join("\n")}>{r.errors}</td><td>{r.deferred}</td><td>{r.duration_s}s</td></tr>
+              <tr key={r.sk}><td data-label="Started" className="rt-main">{dt(r.sk)}</td><td data-label="Charts checked">{r.users}</td><td data-label="Emails">{r.emails}</td><td data-label="Events">{r.events}</td>
+                <td data-label="Errors" className={r.errors ? "bad" : ""} title={(r.error_details ?? []).join("\n")}>{r.errors}</td><td data-label="Deferred">{r.deferred}</td><td data-label="Duration">{r.duration_s}s</td></tr>
             ))}
           </tbody>
         </table>
       </div>
       {(data?.runs ?? []).some((r) => r.errors > 0) && <p className="muted">Hover an error count to see which charts failed and why; full traces are in CloudWatch logs.</p>}
+    </div>
+  );
+}
+
+const LEVEL: Record<string, string> = { free: "Free", basic: "Plus", premium: "Pro" };
+
+/** Give friends and family free full access: pick people from the list or add any email. */
+function Access() {
+  const { data, err, reload } = useLoad(admin.access, []);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [extra, setExtra] = useState("");
+  const [q, setQ] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (err) return <Err err={err} />;
+  if (!data) return <p className="muted center">Loading…</p>;
+  const rows = data.people.filter((p) => !q || p.email.includes(q.toLowerCase()));
+  const flip = (e: string) => setPicked((s) => { const n = new Set(s); if (n.has(e)) n.delete(e); else n.add(e); return n; });
+  async function apply(emails: string[], free: boolean) {
+    if (!emails.length) return;
+    setBusy(true); setMsg(null);
+    try {
+      const r = await admin.setAccess(emails, free);
+      setMsg(`${free ? "Gave" : "Removed"} free access for ${r.changed} ${r.changed === 1 ? "person" : "people"}.`);
+      setPicked(new Set()); setExtra(""); reload();
+    } catch (e) { setMsg((e as Error).message); } finally { setBusy(false); }
+  }
+  const typed = extra.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
+  return (
+    <div className="card">
+      <div className="toolbar">
+        <div>
+          <h3>Free access</h3>
+          <p className="muted">Everything unlocked (reports, alerts, notifications and the chat) at no cost. Use it for friends and family.</p>
+        </div>
+        <input className="search" placeholder="Search email" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      <form className="access-add" onSubmit={(e) => { e.preventDefault(); apply(typed, true); }}>
+        <input className="search" placeholder="Add emails, separated by commas" value={extra} onChange={(e) => setExtra(e.target.value)} />
+        <button disabled={busy || !typed.length}>Give free access</button>
+      </form>
+      <div className="access-bar">
+        <span className="muted">{picked.size} selected</span>
+        <button disabled={busy || !picked.size} onClick={() => apply([...picked], true)}>Give free access</button>
+        <button className="secondary" disabled={busy || !picked.size} onClick={() => apply([...picked], false)}>Remove free access</button>
+      </div>
+      {msg && <div className="notice">{msg}</div>}
+      <div className="access-list">
+        {rows.map((p) => (
+          <label key={p.email} className={`access-row ${picked.has(p.email) ? "on" : ""}`}>
+            <input type="checkbox" checked={picked.has(p.email)} disabled={p.admin} onChange={() => flip(p.email)} />
+            <span className="access-email">{p.email}</span>
+            <span className="access-meta">
+              {p.admin ? <span className="pill active">Admin</span> : p.comp ? <span className="pill active">Free access</span>
+                : <span className={`pill ${p.level === "free" ? "paused" : "active"}`}>{LEVEL[p.level]}</span>}
+              <span className="muted">{p.charts} chart{p.charts === 1 ? "" : "s"}</span>
+            </span>
+          </label>
+        ))}
+        {rows.length === 0 && <p className="muted">Nobody matches.</p>}
+      </div>
     </div>
   );
 }

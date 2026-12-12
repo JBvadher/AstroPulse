@@ -37,7 +37,7 @@ def page(slug, title, description, h1, lead, body, faq=None):
 
 
 page("sade-sati", "Sade Sati: Meaning, Phases, Dates and Remedies (Vedic Astrology) – Astro Pulse",
-     "What Sade Sati is, its three phases, which Moon signs are in Sade Sati now (Saturn in Pisces 2025–2027), Ashtama and Kantaka Shani, and practical remedies. Check your own chart free.",
+     "What Sade Sati is, its three phases, which Moon signs are in Sade Sati now (Saturn in Pisces 2025–2027), Ashtama and Kantaka Shani, and practical remedies, with a check against your own chart.",
      "Sade Sati: Saturn's 7½-year transit over your Moon",
      "Sade Sati is the period when Saturn transits the 12th, 1st and 2nd signs from your natal Moon. It lasts about seven and a half years and is the most discussed transit in Vedic astrology.",
      """
@@ -241,10 +241,10 @@ def render(slug, d):
 <nav class="top"><a href="../">✦ Astro Pulse</a><a class="cta" href="../">Check my chart</a></nav>
 <p class="crumbs"><a href="../">Astro Pulse</a> › <a href="./">Guides</a> › {html.escape(d['h1'].split(':')[0])}</p>
 <article><h1>{html.escape(d['h1'])}</h1><p class="lead">{html.escape(d['lead'])}</p>
-<div class="card"><b>See it for your own chart.</b> Astro Pulse computes this for your exact birth chart and emails you before it happens.<br><a class="btn" href="../">Get my free transit alerts →</a></div>
 {d['body']}
 {('<h2>Frequently asked questions</h2>' + faq_html) if faq_html else ''}
 </article>
+<div class="card cta-card"><b>See it for your own chart.</b> Astro Pulse reads this against your exact birth chart: the houses involved, your running Dasha and what to do. Your chart and first report are free; alerts before every event come with Astro Pulse Plus.<br><a class="btn" href="../">Check my chart →</a></div>
 <div class="card"><h2 style="margin-top:0">More guides</h2><ul>{others}</ul></div>
 <footer>Calculated with the Swiss Ephemeris, sidereal zodiac (Lahiri). Astrology describes tendencies, not certainties.<br><a href="../">Astro Pulse home</a></footer>
 </main></body></html>

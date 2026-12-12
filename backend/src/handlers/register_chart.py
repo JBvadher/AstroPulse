@@ -118,7 +118,8 @@ def handler(event, _context):
     unsub = common.unsubscribe_url(base, user_id, token)
     conf = common.confirm_url(base, user_id, token)
     upcoming = [Event(**{k: v for k, v in e.items() if k not in ("key", "id", "analysis", "locked")}) for e in view["upcoming"]]
-    subject, html_body, text = render_welcome(natal, view["transits"], upcoming, None if verified else conf, unsub)
+    subject, html_body, text = render_welcome(natal, view["transits"], upcoming, None if verified else conf, unsub,
+                                         alerts_on=alerts_on or not verified)
     if verified and not alerts_on:
         email_sent, message = True, "Chart saved to your account. We emailed you its Natal Blueprint. Unlock alerts for ₹51 to hear before every transit."
     elif verified:
