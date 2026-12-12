@@ -6,7 +6,8 @@ import { Login } from "./Login";
 const ROWS: [string, boolean | string, boolean | string, boolean | string][] = [
   ["Your birth chart (D1, D9, D10), Nakshatras, Ashtakavarga", true, true, true],
   ["Live transits on your chart and current period guide", true, true, true],
-  ["Numerology and Lo Shu grid", true, true, true],
+  ["Numerology: core numbers, Lo Shu grid and Kua", true, true, true],
+  ["Full numerology: life timeline, name secrets, compatibility and lucky-number checker", "This year only", true, true],
   ["Full transit reports (meaning, timeline, do's, don'ts, remedies)", "First one", "All", "All"],
   ["Career, Money and Love readings with dated windows", "Overview", "Complete", "Complete"],
   ["Email alert before every transit that matters", false, true, true],

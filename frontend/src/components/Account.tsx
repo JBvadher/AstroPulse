@@ -54,7 +54,8 @@ export function Account() {
         </div>
         <p className="plan-line">Plan: <b>{plan?.admin ? "Admin (everything unlocked)" : plan?.comp ? "Free full access (gift)" : plan?.level === "premium" ? "Pro" : plan?.level === "basic" ? "Plus" : "Free"}</b>
           {plan?.level === "premium" && plan.premium_until && <span className="muted"> · until {new Date(plan.premium_until).toLocaleDateString(undefined, { dateStyle: "medium" })}</span>}
-          {paid && <> · <PushButton /></>}</p>
+          {paid && <> · <PushButton /></>}
+          {plan?.level === "basic" && !plan.comp && !plan.admin && <> · <button className="link" onClick={openPlans}>What Pro adds</button></>}</p>
         <EmailChanger email={me.email} onChanged={(m) => { setMe(m); const s = getSession(); if (s) setSession({ ...s, email: m.email }); }} />
       </div>
 
@@ -95,7 +96,7 @@ export function Account() {
           </div>
         ))}
       </div>
-      {!atLeast(plan?.level, "premium") && <div id="plans"><Plans title={paid ? "Upgrade to Pro" : "Turn on alerts for ₹51"} /></div>}
+      {!paid && <div id="plans"><Plans title="Turn on alerts for ₹51" /></div>}
       {view && <div ref={viewRef} className="opened"><Results data={view} /></div>}
     </div>
   );

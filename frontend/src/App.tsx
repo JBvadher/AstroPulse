@@ -144,7 +144,7 @@ function Home({ signedIn, formOpen, setFormOpen, cta }: { signedIn: string | nul
             {hasSaved ? <button className="link" onClick={openForm}>+ Read a new chart</button>
               : !signedIn && <button className="link" onClick={() => go("/login")}>I have an account</button>}
           </div>
-          <p className="muted trust">Free chart · Log in with just your email · Your exact chart, not your sun sign</p>
+          {!signedIn && <p className="muted trust">Free chart · Log in with just your email · Your exact chart, not your sun sign</p>}
         </div>
         <div className="hero-art">
           <Suspense fallback={<ZodiacWheel size={320} />}><SolarSystem3D onWide={setWide} /></Suspense>

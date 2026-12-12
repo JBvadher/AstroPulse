@@ -1,16 +1,18 @@
-import { CSSProperties, ReactNode, useMemo, useState } from "react";
+import { CSSProperties, ReactNode, Suspense, lazy, useMemo, useState } from "react";
 import { Blueprint, EventAnalysis } from "../lib/api";
 import { Insight, insights, periodGuide, welcome } from "../lib/insights";
 import { Ashtakavarga } from "./Ashtakavarga";
 import { ChartStyle, Kundli, TransitKundli } from "./Kundli";
 import { Nakshatras } from "./Nakshatras";
-import { Numerology } from "./Numerology";
 import { Collapse } from "./Collapse";
 import { LifeArea } from "./LifeArea";
 import { Quote } from "./Quote";
 import { Locked, Plans } from "./Plans";
 import { atLeast, usePlan } from "../lib/plan";
 import { AskChat } from "./AskChat";
+
+// the numerology tab carries a lot of text, so it loads only when opened
+const Numerology = lazy(() => import("./Numerology"));
 
 type Tab = "chart" | "numbers" | "career" | "money" | "love" | "ask";
 const TABS: { id: Tab; label: string; short: string; icon: string; next: string }[] = [
@@ -62,7 +64,7 @@ export function Results({ data, greet = false, actions, chartId }: { data: Bluep
         ))}
       </div>
 
-      {tab === "numbers" && <Numerology date={natal.birth.local_iso.slice(0, 10)} name={natal.name} />}
+      {tab === "numbers" && <Suspense fallback={<p className="muted center">Counting your numbers…</p>}><Numerology date={natal.birth.local_iso.slice(0, 10)} name={natal.name} paid={paid} /></Suspense>}
       {tab === "ask" && <AskChat data={data} chartId={chartId ?? (data as Blueprint & { chart?: { user_id: string } }).chart?.user_id} />}
       {(tab === "career" || tab === "money" || tab === "love") && <LifeArea key={tab} data={data} kind={tab} paid={paid} />}
       {tab === "chart" && <>
@@ -170,7 +172,8 @@ export function Results({ data, greet = false, actions, chartId }: { data: Bluep
       </div>
       {actions}
       <Quote />
-      {!atLeast(level, "premium") && <Plans title={paid ? "Ready for Pro?" : "Get every transit report and alert for ₹51"} />}
+      {/* once someone has subscribed, the results stop selling to them */}
+      {!paid && <Plans title="Get every transit report and alert for ₹51" />}
     </div>
   );
 }
