@@ -251,9 +251,9 @@ def neechabhanga(planet: str, planets: dict, lagna_sign: int) -> list[str]:
 
     if deb_lord in planets and (in_kendra(deb_lord, lagna_sign) or in_kendra(deb_lord, moon_sign)):
         reasons.append(f"{deb_lord} (lord of debilitation sign) is in a kendra from Lagna/Moon")
-    if exalt_lord and (in_kendra(exalt_lord, lagna_sign) or in_kendra(exalt_lord, moon_sign)):
+    if exalt_lord and exalt_lord != deb_lord and (in_kendra(exalt_lord, lagna_sign) or in_kendra(exalt_lord, moon_sign)):
         reasons.append(f"{exalt_lord} (exalts in {SIGNS[deb_sign]}) is in a kendra from Lagna/Moon")
-    if exalt_lord and deb_lord in planets:
+    if exalt_lord and deb_lord in planets and exalt_lord != deb_lord:  # e.g. Venus in Virgo: both are Mercury
         if house_from(planets[deb_lord]["sign_index"], planets[exalt_lord]["sign_index"]) in (1, 4, 7, 10):
             reasons.append(f"{deb_lord} and {exalt_lord} are in mutual kendras")
     if planets[planet]["d9_dignity"] == "exalted":

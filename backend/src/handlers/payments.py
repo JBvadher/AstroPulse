@@ -1,7 +1,8 @@
 """Plans, Razorpay payments and push subscriptions.
 
 GET  /api/me/plan                  -> {level, basic, premium_until, prices, key_id, payments_enabled}
-POST /api/pay/order {plan}         -> {order_id, amount, currency, key_id}
+POST /api/pay/order {plan}         -> {order_id, amount, currency, key_id}; plan is basic, premium or deep
+                                      (deep = one deepest-reasoning chat answer, for Pro members)
 POST /api/pay/verify {razorpay_order_id, razorpay_payment_id, razorpay_signature} -> plan
 POST /api/pay/webhook              -> Razorpay webhook (order.paid / payment.captured), signature checked
 GET  /api/push/key                 -> {public_key}
@@ -42,16 +43,16 @@ def _rzp(method: str, path: str, body: dict | None = None) -> dict:
 
 
 def _plan_view(email: str) -> dict:
-    return {**plans.get_plan(email), "prices": plans.PRICES, "key_id": KEY_ID, "payments_enabled": bool(KEY_ID and KEY_SECRET),
+    return {**plans.get_plan(email), "prices": plans.PRODUCTS, "key_id": KEY_ID, "payments_enabled": bool(KEY_ID and KEY_SECRET),
             "premium_days": plans.PREMIUM_DAYS}
 
 
 def _apply_order(order: dict, payment_id: str, via: str) -> dict | None:
     notes = order.get("notes") or {}
     email, plan = str(notes.get("email", "")).lower(), notes.get("plan")
-    if order.get("status") != "paid" or plan not in plans.PRICES or not email:
+    if order.get("status") != "paid" or plan not in plans.PRODUCTS or not email:
         return None
-    if int(order.get("amount_paid", 0)) < plans.PRICES[plan]:
+    if int(order.get("amount_paid", 0)) < plans.PRODUCTS[plan]:
         return None
     return plans.grant(email, plan, payment_id, int(order["amount_paid"]), via)
 
@@ -76,15 +77,19 @@ def handler(event, _context):
 
         if path == "/api/pay/order" and method == "POST":
             plan = data.get("plan")
-            if plan not in plans.PRICES:
+            if plan not in plans.PRODUCTS:
                 return common.response(400, {"error": "Choose a plan."})
             if not (KEY_ID and KEY_SECRET):
                 return common.response(503, {"error": "Payments are not switched on yet. Please try again soon."})
             if plan == "basic" and plans.at_least(email, "basic"):
                 return common.response(409, {"error": "You already have this plan."})
+            if plan == "deep" and not plans.at_least(email, "premium"):
+                return common.response(402, {"error": "Deep answers are part of Ask Astro Pulse in Pro.", "plan_required": "premium"})
+            if plan == "deep" and auth.is_admin(email):
+                return common.response(409, {"error": "Deep answers are free for admins."})
             if common.rate_limited(f"order#{email}", 20):
                 return common.response(429, {"error": "Too many attempts. Please wait a while."})
-            order = _rzp("POST", "/orders", {"amount": plans.PRICES[plan], "currency": "INR",
+            order = _rzp("POST", "/orders", {"amount": plans.PRODUCTS[plan], "currency": "INR",
                                              "receipt": f"ap-{plan}-{common.new_token()[:12]}",
                                              "notes": {"email": email, "plan": plan}})
             return common.response(200, {"order_id": order["id"], "amount": order["amount"], "currency": "INR",
