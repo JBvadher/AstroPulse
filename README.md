@@ -225,7 +225,10 @@ Push notifications need no setup: the VAPID key pair is created on first use and
 ## Ask Astro Pulse (question answering)
 
 Pro members ask a personal question ("I have an exam on 20 March, will I pass?", "should I take this partnership
-offer?") and get a verdict with the reasons behind it. Every answer is built in two layers:
+offer?"), or up to three in one message, and get a plain-language answer: a clear lean (yes, likely yes, too close
+to call, likely no, no) or the dates for a "when" question, the reasons in everyday words, the best timing and what
+to do. Several questions in one message are answered one by one and count as one question. Every answer is built
+in two layers:
 
 1. **The engine** (`backend/src/engine`, no AI) computes five independent pillars of evidence from Swiss Ephemeris:
    the natal promise (Parashari houses, lords, karakas, D1 to D60 vargas, Vimshopaka, yogas), the KP promise
@@ -234,24 +237,38 @@ offer?") and get a verdict with the reasons behind it. Every answer is built in 
    asking (or the 1 to 249 number the user gives). Every line of evidence gets an id (N1, K2, D3, T4, P5, W1).
    Scores are calibrated against 300 random charts (`engine/calibration.py`), so "Favourable" means better than
    a typical chart for that question, not a yes by construction.
-2. **The model** reads that dossier and writes the answer. Code checks that every reason cites ids that exist,
-   that timing comes from computed windows, and that the verdict stays within one step of the engine's consensus.
-   One corrective retry, then the engine's own answer (not counted against the user's quota).
+2. **The model** reads that dossier, weighs the factors that pull both ways and writes the answer for someone who
+   has never studied astrology. Code checks that every reason cites ids that exist, that timing comes from computed
+   windows, that the verdict stays within one step of the engine's consensus and that the yes/no lean fits it. One
+   corrective retry, then a plain engine-only reading (not counted against the user's quota). The technical lines
+   stay one click away under "the astrology behind this".
 
 Standard answers use `ChatModel` (default `claude-opus-5-5`) and are included in Pro (`ChatMonthlyLimit`, default
 5 a month). A **Deep answer** costs ₹99 per answer through Razorpay and uses `ChatDeepModel` (default
-`claude-fable-5-2`, the deepest reasoning model). A paid answer that ends in a refusal, an error or the engine-only
-fallback gives the credit back. Admins ask free and without a limit. Answers run as a background job (chat worker
-Lambda, up to 15 minutes) that the browser polls, because deep reasoning can outlast the 30-second API limit.
+`claude-fable-5-2`, the deepest reasoning model); if that model isn't enabled on the account, the standard model
+writes it at maximum effort. A paid answer that ends in a refusal, an error or the engine-only fallback gives the
+credit back. Admins ask free and without a limit, and see why an answer fell back. Answers run as a background job
+(chat worker Lambda, up to 15 minutes) that the browser polls, because deep reasoning can outlast the 30-second API
+limit.
 
-Deploy with the key typed in your terminal (it is a `NoEcho` parameter and never stored in the repo):
+### Where Claude runs: Amazon Bedrock (default) or the Anthropic API
 
-```bash
-read -s -p "Anthropic API key: " ANTHROPIC_KEY; echo
-sam deploy ... --parameter-overrides ... AnthropicApiKey=$ANTHROPIC_KEY
-```
+`ChatProvider=bedrock` (the default) runs Claude in your own AWS account through Amazon Bedrock, so there is no
+API key: the chat worker's IAM role calls `global.anthropic.claude-opus-5-5` and `global.anthropic.claude-fable-5-2`
+(global cross-region inference, the only kind offered from ap-south-1), and AWS bills the tokens at the same price
+as Anthropic's API. One-time setup in the AWS account:
 
-`AnthropicSecretArn` (a Secrets Manager secret) also works. Without a key the chat still answers from the engine.
+1. **Turn the models on.** In the Bedrock console (region ap-south-1) open *Playgrounds → Chat*, pick
+   *Claude Opus 5.5* and send any message. The first use subscribes the account through AWS Marketplace (it needs a
+   valid payment method). Do the same for *Claude Fable 5.2* if you want Deep answers on it.
+2. **Fable 5.2 only:** Bedrock serves it only to accounts in the `aws_review` data-retention mode, where AWS may
+   keep prompts and answers for up to 30 days for abuse review (they are not shared with Anthropic):
+   `aws bedrock put-account-data-retention --mode aws_review --region ap-south-1` (AWS CLI v2). Skip this and Deep
+   answers are written by Opus 5.5 at maximum effort instead.
+
+`ChatProvider=anthropic` uses the Anthropic API with `AnthropicApiKey`, typed in your terminal at deploy time (a
+`NoEcho` parameter, never stored in the repo), or `AnthropicSecretArn` (a Secrets Manager secret).
+`ChatProvider=none` answers from the engine alone.
 
 Engine tooling, both offline and free to run:
 
@@ -273,7 +290,9 @@ Engine tooling, both offline and free to run:
 | `ADMIN_EMAILS` | "" | Admin panel access |
 | `LOG_RETENTION_DAYS` / `LOG_EMAIL_HTML` | 400 / true | Email and audit log retention, and whether to keep each email's HTML |
 | `SESSION_DAYS` | 30 | Login session lifetime |
+| `CHAT_PROVIDER` | bedrock | `bedrock` (this AWS account), `anthropic` (API key) or `none` (engine only) |
 | `CHAT_MODEL` / `CHAT_DEEP_MODEL` | claude-opus-5-5 / claude-fable-5-2 | Standard (Pro) and Deep (₹99) answers |
+| `CHAT_MAX_TOKENS` / `CHAT_DEEP_MAX_TOKENS` | 20000 / 32000 | Output cap per answer call (Bedrock reserves it against the per-minute quota) |
 | `CHAT_EFFORT` / `CHAT_DEEP_EFFORT` | high / high | Reasoning effort for the two answer kinds |
 | `CHAT_MONTHLY_LIMIT` | 5 | Questions included per Pro month |
 

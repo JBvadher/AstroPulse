@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  ApiError, AskBody, Blueprint, ChatAnswer, ChatItem, ChatJob, ChatMode, ChatReason, ChatSummary, Natal, Place, chat, searchPlaces,
+  ApiError, AskBody, Blueprint, ChatAnswer, ChatItem, ChatJob, ChatMode, ChatSummary, Natal, Place, chat, searchPlaces,
 } from "../lib/api";
 import { PLAN_COPY, atLeast, buy, openPlans, usePlan } from "../lib/plan";
 import { Collapse } from "./Collapse";
@@ -17,18 +17,35 @@ const EXAMPLES = [
 /** The worker's stages, grouped into four steps the user can follow. */
 const STEPS = [
   { label: "Understanding your question", match: /reading|queued/i },
-  { label: "Casting your KP and Prashna charts", match: /casting/i },
-  { label: "Weighing natal promise, Dasha, transits and Prashna", match: /weighing/i },
-  { label: "Writing the answer and checking every reason", match: /writing|thinking|double/i },
+  { label: "Casting your birth, KP and question charts", match: /casting/i },
+  { label: "Weighing every factor and writing a clear answer", match: /writing|thinking/i },
+  { label: "Checking each reason against your chart", match: /double/i },
 ];
 const stepOf = (stage = "") => Math.max(0, STEPS.findIndex((s) => s.match.test(stage)));
 
-const PILLAR_OF: Record<string, string> = { N: "Natal", K: "KP", D: "Dasha", T: "Transit", P: "Prashna", C: "Context", W: "Timing" };
-const PILLAR_KEY: Record<string, string> = { natal: "Natal", kp: "KP", dasha: "Dasha", transit: "Transit", prashna: "Prashna" };
-const leans = (label: string) => (/favourable/i.test(label) && !/unfav/i.test(label) ? "good" : /unfav/i.test(label) ? "bad" : "");
 const VERDICT_CLASS: Record<string, string> = {
   "Strongly favourable": "v-sgood", Favourable: "v-good", Mixed: "v-mixed", Unfavourable: "v-bad", "Strongly unfavourable": "v-sbad",
 };
+const LEAN: Record<string, { text: string; cls: string }> = {
+  yes: { text: "Yes", cls: "v-sgood" }, likely_yes: { text: "Likely yes", cls: "v-good" },
+  too_close: { text: "Too close to call", cls: "v-mixed" }, likely_no: { text: "Likely no", cls: "v-bad" }, no: { text: "No", cls: "v-sbad" },
+};
+const VERDICT_PLAIN: Record<string, string> = {
+  "Strongly favourable": "Strong support", Favourable: "Supportive", Mixed: "Balanced", Unfavourable: "Challenging", "Strongly unfavourable": "Very challenging",
+};
+const SURE: Record<string, string> = { high: "Clear reading", medium: "Fairly clear", low: "Tentative" };
+/** The plain badge: the yes/no lean when there is one, else the overall support in plain words. */
+function badge(a?: ChatAnswer | null) {
+  if (!a) return { text: "–", cls: "" };
+  if (a.type === "multi") return { text: `${a.parts?.length ?? 0} answers`, cls: "v-mixed" };
+  if (a.type === "clarify") return { text: "Detail needed", cls: "" };
+  if (a.lean && LEAN[a.lean]) return LEAN[a.lean];
+  return { text: VERDICT_PLAIN[a.verdict ?? ""] ?? a.verdict ?? "–", cls: VERDICT_CLASS[a.verdict ?? ""] ?? "" };
+}
+const GROUPS: [string, string][] = [
+  ["N", "Your birth chart"], ["K", "KP reading of your birth chart"], ["D", "Planetary periods (Vimshottari dasha)"],
+  ["T", "Transits and the day's panchang"], ["P", "Chart for the moment you asked (Prashna)"], ["W", "Timing windows"],
+];
 const JOB_KEY = "astropulse.chatJob";
 const POLL_MS = 2500;
 const GIVE_UP_MS = 17 * 60 * 1000; // the worker stops at 15 minutes
@@ -184,7 +201,7 @@ function AskPro({ data, chartId, admin, startCredits }: { data: Blueprint; chart
         <div>
           <span className="eyebrow">Ask Astro Pulse</span>
           <h3>Ask anything about your own chart</h3>
-          <p className="muted">Exams, jobs, partnerships, marriage, property, travel. Each answer reads your birth chart, KP cusps, your running Dasha, the transits on the date you mention and a Prashna chart for the moment you ask, and shows the exact reasons behind it.</p>
+          <p className="muted">Exams, jobs, partnerships, marriage, property, travel. Ask in your own words, even two or three questions at once. Astro Pulse reads your birth chart, the planetary period you are in, where the planets are moving and a chart for the moment you ask, then gives you a clear answer in plain language, with the reasons and the best timing.</p>
         </div>
       </div>
 
@@ -195,7 +212,7 @@ function AskPro({ data, chartId, admin, startCredits }: { data: Blueprint; chart
             placeholder="For example: I have my CA final on 12 May. Will I clear it?"
             onChange={(e) => setQuestion(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) ask(); }} />
-          <div className="ask-count muted">{question.length}/600 · Add dates, the exam or role, and what you already know. Context sharpens the answer.</div>
+          <div className="ask-count muted">{question.length}/600 · Add dates, the exam or role, and what you already know. Up to 3 questions in one message count as one.</div>
           <div className="ask-examples">
             {EXAMPLES.map((x) => <button type="button" key={x.q} className="chip" onClick={() => setQuestion(x.q)}><span aria-hidden="true">{x.icon}</span> {x.q}</button>)}
           </div>
@@ -203,7 +220,7 @@ function AskPro({ data, chartId, admin, startCredits }: { data: Blueprint; chart
           <div className="ask-modes" role="radiogroup" aria-label="Answer type">
             <button type="button" role="radio" aria-checked={mode === "standard"} className={`ask-mode ${mode === "standard" ? "on" : ""}`} onClick={() => setMode("standard")}>
               <b>Standard answer</b>
-              <span>Full five-pillar reading with cited reasons. About a minute.</span>
+              <span>A clear answer with the reasons and the best timing. About a minute.</span>
               <em>{free ? "Unlimited for you" : left == null ? "Included in Pro" : `Included in Pro · ${left} of ${limit} left this month`}</em>
             </button>
             <button type="button" role="radio" aria-checked={mode === "deep"} className={`ask-mode deep ${mode === "deep" ? "on" : ""}`} onClick={() => setMode("deep")}>
@@ -251,12 +268,13 @@ function AskPro({ data, chartId, admin, startCredits }: { data: Blueprint; chart
       {thinking && <Thinking job={job} mode={mode} elapsed={now - startedAt} />}
       {!thinking && job?.status === "error" && (
         <div className="card"><div className="notice warn">{job.error || "Something went wrong. Your question was not counted."}</div>
-          <button className="secondary" onClick={() => again(job.question ?? "")}>Try again</button></div>
+          <button type="button" className="secondary" onClick={() => again(job.question ?? "")}>Try again</button></div>
       )}
       {!thinking && job?.answer && (
         <>
           <AnswerCard q={job.question ?? ""} a={job.answer} s={job.summary} mode={job.mode ?? "standard"} onClarify={() => again(job.question ?? "")} />
-          <div className="ask-again"><button className="secondary" onClick={() => again()}>Ask another question</button></div>
+          {admin && job.admin_note && <p className="muted admin-note">Admin note (only you see this): {job.admin_note}</p>}
+          <div className="ask-again"><button type="button" className="secondary" onClick={() => again()}>Ask another question</button></div>
         </>
       )}
       {!thinking && error && job?.status !== "error" && job?.answer && <div className="notice warn">{error.text}</div>}
@@ -283,55 +301,68 @@ function Thinking({ job, mode, elapsed }: { job: ChatJob | null; mode: ChatMode;
   );
 }
 
-function Chips({ ids, s, open, onOpen }: { ids: string[]; s?: ChatSummary; open: string | null; onOpen: (id: string | null) => void }) {
-  return (
-    <span className="ev-chips">
-      {ids.map((id) => (
-        <button key={id} type="button" className={`ev-chip k-${id[0]} ${open === id ? "on" : ""}`} disabled={!s?.evidence?.[id] && id[0] !== "W"}
-          onClick={() => onOpen(open === id ? null : id)} title={s?.evidence?.[id] ?? PILLAR_OF[id[0]]}>
-          {PILLAR_OF[id[0]] ?? id[0]} {id.slice(1)}
-        </button>
-      ))}
-    </span>
-  );
+function windowText(id: string, s?: ChatSummary) {
+  const w = s?.windows?.[Number(id.slice(1)) - 1];
+  return w ? `${w.md}–${w.ad}–${w.pd} periods, ${w.start} to ${w.end}${w.double_transit ? ", with Jupiter and Saturn both touching the matter" : ""}.` : null;
 }
 
-function evidenceText(id: string, s?: ChatSummary) {
+/** The technical lines behind an answer, grouped and labelled, for readers who want to check the astrology. */
+function Behind({ a, s }: { a: ChatAnswer; s?: ChatSummary }) {
   if (!s) return null;
-  if (id[0] === "W") {
-    const w = s.windows[Number(id.slice(1)) - 1];
-    return w ? `${w.md}–${w.ad}–${w.pd} periods, ${w.start} to ${w.end}${w.double_transit ? ", with Jupiter and Saturn both touching the matter" : ""}.` : null;
-  }
-  return s.evidence[id] ?? null;
-}
-
-function Reason({ r, s }: { r: ChatReason; s?: ChatSummary }) {
-  const [open, setOpen] = useState<string | null>(null);
-  const text = open ? evidenceText(open, s) : null;
+  const cited = new Set([...(a.reasons_for ?? []), ...(a.reasons_against ?? []), ...(a.timing ?? [])].flatMap((r) => r.evidence));
+  const ids = cited.size ? [...cited] : Object.keys(s.evidence);
+  const winIds = (s.windows ?? []).map((_, i) => `W${i + 1}`).filter((id) => !cited.size || cited.has(id));
   return (
-    <li>
-      <span>{r.point}</span> <Chips ids={r.evidence} s={s} open={open} onOpen={setOpen} />
-      {text && <div className="ev-text"><b>{PILLAR_OF[open![0]]} {open!.slice(1)}</b> {text}</div>}
-    </li>
+    <Collapse label="the astrology behind this" summary="the exact chart factors, for the curious">
+      <div className="behind">
+        <p className="muted">Every reason above comes from these lines, computed from your chart with Swiss Ephemeris.</p>
+        {GROUPS.map(([k, label]) => {
+          const lines = k === "W" ? winIds.map((id) => [id, windowText(id, s)] as const) : ids.filter((id) => id[0] === k).map((id) => [id, s.evidence[id]] as const);
+          const shown = lines.filter(([, t]) => t);
+          if (!shown.length) return null;
+          return (
+            <div key={k}><h5>{label}</h5><ul>{shown.map(([id, t]) => <li key={id}>{t}</li>)}</ul></div>
+          );
+        })}
+        {!!s.sensitivities?.length && <div><h5>Birth-time check</h5><ul>{s.sensitivities.map((x) => <li key={x}>{x}</li>)}</ul></div>}
+        <p className="muted">Overall computed lean: {s.consensus.label}.</p>
+      </div>
+    </Collapse>
   );
 }
 
-function Pillars({ s }: { s: ChatSummary }) {
+function OneAnswer({ q, a, s, mode, part }: { q: string; a: ChatAnswer; s?: ChatSummary; mode: ChatMode; part?: number }) {
+  const b = badge(a);
+  if (a.type === "declined") {
+    return <div className="card ask-answer">{q && <p className="ask-q">“{q}”</p>}<h3>{a.headline}</h3><p>{a.summary}</p></div>;
+  }
   return (
-    <div className="pillars">
-      {s.pillars.map((p) => {
-        const v = Math.max(-2, Math.min(2, p.score));
-        return (
-          <div key={p.key} className="pillar">
-            <span className="pillar-name">{p.name}<small>{Math.round(p.weight * 100)}%</small></span>
-            <span className="pillar-bar" aria-label={`${p.name}: ${p.label} (${p.score.toFixed(2)})`}>
-              <i className={v >= 0 ? "pos" : "neg"} style={{ width: `${(Math.abs(v) / 2) * 50}%`, [v >= 0 ? "left" : "right"]: "50%" } as React.CSSProperties} />
-            </span>
-            <span className={`pillar-label ${leans(p.label)}`}>{p.label}</span>
-          </div>
-        );
-      })}
-      <p className="muted pillar-note">Each pillar is computed separately from your chart; the bar shows how strongly it leans for (right) or against (left). Agreeing with the overall reading: {s.consensus.agreeing_pillars.map((k) => PILLAR_KEY[k] ?? k).join(", ") || "none"}.</p>
+    <div className={`card ask-answer ${b.cls}`}>
+      <div className="ans-top">
+        {part != null && <span className="pill">Question {part}</span>}
+        <span className={`verdict ${b.cls}`}>{b.text}</span>
+        {a.confidence && <span className="pill">{SURE[a.confidence] ?? a.confidence}</span>}
+        {(a.topic || s?.topic) && <span className="pill">{a.topic || s?.topic}</span>}
+        {mode === "deep" && <span className="pill deep-pill">Deep answer</span>}
+      </div>
+      {q && <p className="ask-q">“{q}”</p>}
+      <h3 className="ans-head">{a.headline}</h3>
+      {a.summary && <p className="ans-summary">{a.summary}</p>}
+      {a.engine_only && <div className="notice">This is a short reading from our calculations only, because the full written answer couldn't be prepared this time.{a.not_counted ? " It wasn't counted, so you can ask again." : ""}</div>}
+      {!!s?.sensitivities?.length && <div className="notice warn">⏱ Your birth time sits close to a turning point in the chart. If it is off by a few minutes, parts of this reading can change.</div>}
+
+      <div className="ans-cols">
+        {!!a.reasons_for?.length && <div><h4 className="ok">What helps</h4><ul className="reasons">{a.reasons_for.map((r) => <li key={r.point}>{r.point}</li>)}</ul></div>}
+        {!!a.reasons_against?.length && <div><h4 className="bad">What holds it back</h4><ul className="reasons">{a.reasons_against.map((r) => <li key={r.point}>{r.point}</li>)}</ul></div>}
+      </div>
+
+      {!!a.timing?.length && (
+        <><h4 className="gold">Best timing</h4><ul className="reasons">{a.timing.map((w) => <li key={w.period}><b>{w.period}</b>: {w.why}</li>)}</ul></>
+      )}
+      {!!a.advice?.length && <><h4>What to do</h4><ul>{a.advice.map((x) => <li key={x}>{x}</li>)}</ul></>}
+      {!!a.remedies?.length && <Collapse label="optional remedies" summary={`${a.remedies.length} traditional suggestions`}><ul>{a.remedies.map((x) => <li key={x}>{x}</li>)}</ul></Collapse>}
+      <Behind a={a} s={s} />
+      {!!a.caveats?.length && <p className="muted ans-caveats">{a.caveats.join(" ")}</p>}
     </div>
   );
 }
@@ -343,48 +374,26 @@ export function AnswerCard({ q, a, s, mode, onClarify }: { q: string; a: ChatAns
         <span className="eyebrow">One detail needed</span>
         <h3>{a.headline}</h3>
         <p className="muted">Add it to your question and ask again. This one was not counted.</p>
-        {onClarify && <button className="secondary" onClick={onClarify}>Add the detail</button>}
+        {onClarify && <button type="button" className="secondary" onClick={onClarify}>Add the detail</button>}
       </div>
     );
   }
   if (a.type === "declined") {
+    return <div className="card ask-answer"><h3>{a.headline}</h3><p>{a.summary}</p><p className="muted">Not counted.</p></div>;
+  }
+  if (a.type === "multi") {
+    const parts = a.parts ?? [];
     return (
-      <div className="card ask-answer">
-        <h3>{a.headline}</h3><p>{a.summary}</p><p className="muted">Not counted.</p>
+      <div className="ask-multi">
+        <div className="card ask-multi-head">
+          {q && <p className="ask-q">“{q}”</p>}
+          <p>You asked {parts.length} questions, so here is an answer to each. {a.not_counted ? "This message wasn't counted." : "Together they count as one question."}</p>
+        </div>
+        {parts.map((p, i) => <OneAnswer key={i} part={i + 1} q={p.question ?? ""} a={p} s={s?.parts?.[i]} mode={mode} />)}
       </div>
     );
   }
-  return (
-    <div className={`card ask-answer ${VERDICT_CLASS[a.verdict ?? ""] ?? ""}`}>
-      <div className="ans-top">
-        <span className={`verdict ${VERDICT_CLASS[a.verdict ?? ""] ?? ""}`}>{a.verdict}</span>
-        {a.confidence && <span className="pill">Confidence: {a.confidence}</span>}
-        {s?.topic && <span className="pill">{s.topic}</span>}
-        {mode === "deep" && <span className="pill deep-pill">Deep answer</span>}
-      </div>
-      {q && <p className="ask-q">“{q}”</p>}
-      <h3 className="ans-head">{a.headline}</h3>
-      {a.summary && <p className="ans-summary">{a.summary}</p>}
-      {a.engine_only && <div className="notice">Our AI writer couldn't finish this one, so this is the engine's own reading of the five pillars.{a.not_counted ? " It was not counted; you can ask again." : ""}</div>}
-      {!!s?.sensitivities?.length && <div className="notice warn">⏱ {s.sensitivities.join(" ")}</div>}
-
-      <div className="ans-cols">
-        {!!a.reasons_for?.length && <div><h4 className="ok">In your favour</h4><ul className="reasons">{a.reasons_for.map((r) => <Reason key={r.point} r={r} s={s} />)}</ul></div>}
-        {!!a.reasons_against?.length && <div><h4 className="bad">Against</h4><ul className="reasons">{a.reasons_against.map((r) => <Reason key={r.point} r={r} s={s} />)}</ul></div>}
-      </div>
-
-      {!!a.timing?.length && (
-        <>
-          <h4 className="gold">Timing</h4>
-          <ul className="reasons">{a.timing.map((w) => <Reason key={w.period} r={{ point: `${w.period}: ${w.why}`, evidence: w.evidence }} s={s} />)}</ul>
-        </>
-      )}
-      {!!a.advice?.length && <><h4>What to do</h4><ul>{a.advice.map((x) => <li key={x}>{x}</li>)}</ul></>}
-      {s && <Collapse label="the five pillars" summary={`consensus: ${s.consensus.label} (${s.consensus.score >= 0 ? "+" : ""}${s.consensus.score.toFixed(2)})`}><Pillars s={s} /></Collapse>}
-      {!!a.remedies?.length && <Collapse label="remedies" summary={`${a.remedies.length} suggestions`}><ul>{a.remedies.map((x) => <li key={x}>{x}</li>)}</ul></Collapse>}
-      {!!a.caveats?.length && <p className="muted ans-caveats">{a.caveats.join(" ")}</p>}
-    </div>
-  );
+  return <OneAnswer q={q} a={a} s={s} mode={mode} />;
 }
 
 function Past({ items }: { items: ChatItem[] }) {
@@ -401,8 +410,8 @@ function Past({ items }: { items: ChatItem[] }) {
       <ul>
         {items.map((h) => (
           <li key={h.id} className={open === h.id ? "open" : ""}>
-            <button className="past-q" onClick={() => view(h.id)} aria-expanded={open === h.id}>
-              <span className={`verdict mini ${VERDICT_CLASS[h.answer?.verdict ?? ""] ?? ""}`}>{h.answer?.verdict ?? "–"}</span>
+            <button type="button" className="past-q" onClick={() => view(h.id)} aria-expanded={open === h.id}>
+              <span className={`verdict mini ${badge(h.answer).cls}`}>{badge(h.answer).text}</span>
               <span className="past-text">{h.question}</span>
               <small className="muted">{new Date(h.at).toLocaleDateString(undefined, { dateStyle: "medium" })}{h.mode === "deep" ? " · Deep" : ""}{h.chart_name ? ` · ${h.chart_name}` : ""}</small>
             </button>
@@ -423,20 +432,21 @@ function AskTeaser() {
         <div>
           <span className="eyebrow">Ask Astro Pulse · Pro</span>
           <h3>Ask the questions that keep you up at night</h3>
-          <p className="muted">"I have an exam on this date, will I pass?" "Should I take this partnership offer?" Astro Pulse reads your birth chart, KP cusps, Dasha, transits on that date and a Prashna chart for the moment you ask, then answers with the exact reasons.</p>
+          <p className="muted">"I have an exam on this date, will I pass?" "Should I take this partnership offer?" Astro Pulse reads your birth chart, your planetary period, the transits on that date and a chart for the moment you ask, then answers in plain language with the reasons and the timing.</p>
         </div>
       </div>
       <div className="card ask-answer v-good ask-sample" aria-label="Sample answer">
-        <div className="ans-top"><span className="verdict v-good">Favourable</span><span className="pill">Confidence: medium</span><span className="pill">Sample</span></div>
+        <div className="ans-top"><span className="verdict v-good">Likely yes</span><span className="pill">Fairly clear</span><span className="pill">Sample</span></div>
         <p className="ask-q">“I have my exam on 20 March. Will I pass?”</p>
-        <h3 className="ans-head">Yes, the chart supports passing, with steady revision in the last two weeks.</h3>
+        <h3 className="ans-head">Likely yes, especially if you revise steadily in the last two weeks.</h3>
+        <p className="ans-summary">Your birth chart gives good promise for studies: Mercury, the planet of learning, is strong. The planetary period you are in now supports results through effort. The one pressure point is Saturn, the planet of discipline and delay, which weighs on your Moon sign that week, so expect a tiring run-up rather than an easy one.</p>
         <div className="ans-cols">
-          <div><h4 className="ok">In your favour</h4><ul className="reasons">
-            <li>The 4th cusp sub lord signifies 4, 9 and 11, the classic KP promise of success in study. <span className="ev-chips"><span className="ev-chip k-K">KP 2</span></span></li>
-            <li>Your running Antardasha lord rules the 9th. <span className="ev-chips"><span className="ev-chip k-D">Dasha 1</span></span></li>
+          <div><h4 className="ok">What helps</h4><ul className="reasons">
+            <li>In the KP method, the planet that decides exams points to success in study and gains.</li>
+            <li>Your current planetary period is ruled by a planet linked to higher learning.</li>
           </ul></div>
-          <div><h4 className="bad">Against</h4><ul className="reasons">
-            <li>Saturn transits your 8th from the Moon that week, so expect pressure and delays. <span className="ev-chips"><span className="ev-chip k-T">Transit 3</span></span></li>
+          <div><h4 className="bad">What holds it back</h4><ul className="reasons">
+            <li>Saturn passes a tense point from your Moon sign that week: more pressure, slower recall when tired.</li>
           </ul></div>
         </div>
       </div>

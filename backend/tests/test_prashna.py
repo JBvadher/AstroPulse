@@ -189,7 +189,7 @@ def test_every_topic_runs(natal):
 # --- the answer checker ---------------------------------------------------------------------------
 
 def _ans(**over):
-    base = dict(verdict="Favourable", confidence="medium", headline="h", summary="s",
+    base = dict(lean="likely_yes", verdict="Favourable", confidence="medium", headline="h", summary="s",
                 reasons_for=[oracle.Reason(point="p", evidence=["K2"])], reasons_against=[], timing=[],
                 advice=[], remedies=[], caveats=["c"])
     base.update(over)

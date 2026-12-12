@@ -64,11 +64,16 @@ Parameters:
     Default: ""
     NoEcho: true
     Description: Secret you set on the Razorpay webhook for /api/pay/webhook
+  ChatProvider:
+    Type: String
+    Default: bedrock
+    AllowedValues: [bedrock, anthropic, none]
+    Description: Where Ask Astro Pulse runs Claude. bedrock = Amazon Bedrock in this AWS account (no API key, billed by AWS); anthropic = the Anthropic API with AnthropicApiKey; none = engine-only readings
   AnthropicApiKey:
     Type: String
     Default: ""
     NoEcho: true
-    Description: Anthropic API key for Ask Astro Pulse (typed at deploy time, never committed). Without it the chat answers from the engine alone.
+    Description: Anthropic API key, only for ChatProvider=anthropic (typed at deploy time, never committed)
   ChatModel:
     Type: String
     Default: claude-opus-5-5
@@ -453,6 +458,7 @@ Resources:
         Variables:
           ANTHROPIC_API_KEY: !Ref AnthropicApiKey
           ANTHROPIC_SECRET_ARN: !Ref AnthropicSecretArn
+          CHAT_PROVIDER: !Ref ChatProvider
           CHAT_MODEL: !Ref ChatModel
           CHAT_DEEP_MODEL: !Ref ChatDeepModel
           CHAT_EFFORT: !Ref ChatEffort
@@ -468,6 +474,14 @@ Resources:
                 - HasAnthropicSecret
                 - !Ref AnthropicSecretArn
                 - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:astropulse-unused"
+        # Claude on Bedrock through global cross-region inference: the profile in this region plus the model in
+        # whichever region serves the request (the region-less model ARN is matched by the wildcard too)
+        - Statement:
+            - Effect: Allow
+              Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+              Resource:
+                - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.anthropic.*"
+                - !Sub "arn:${AWS::Partition}:bedrock:*::foundation-model/anthropic.*"
 
   # ---------------------------------------------------------------- worker
   TransitWorkerFunction:
