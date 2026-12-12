@@ -5,16 +5,16 @@ const CHALDEAN: Record<string, number> = {
   E: 5, H: 5, N: 5, X: 5, U: 6, V: 6, W: 6, O: 7, Z: 7, F: 8, P: 8,
 };
 
-export const NUMBER_INFO: Record<number, { planet: string; keywords: string; gift: string; days: string; colours: string; friends: number[] }> = {
-  1: { planet: "Sun", keywords: "leadership, originality, independence", gift: "You are a natural initiator who shines when trusted to lead.", days: "Sunday, Monday", colours: "gold, orange, yellow", friends: [1, 2, 3, 9] },
-  2: { planet: "Moon", keywords: "sensitivity, diplomacy, imagination", gift: "You read people beautifully and bring calm and cooperation.", days: "Monday, Friday", colours: "white, cream, light green", friends: [1, 2, 7] },
-  3: { planet: "Jupiter", keywords: "wisdom, optimism, teaching", gift: "You inspire and guide; knowledge flows through you to others.", days: "Thursday, Tuesday", colours: "yellow, purple, pink", friends: [1, 3, 6, 9] },
-  4: { planet: "Rahu", keywords: "innovation, hard work, unconventional thinking", gift: "You see systems differently and build what others say can't be done.", days: "Sunday, Saturday", colours: "electric blue, grey", friends: [1, 5, 6, 8] },
-  5: { planet: "Mercury", keywords: "intelligence, communication, adaptability", gift: "You think fast, connect easily and thrive on variety.", days: "Wednesday, Friday", colours: "green, light grey", friends: [1, 5, 6] },
-  6: { planet: "Venus", keywords: "love, beauty, harmony, comfort", gift: "You create beauty and warmth wherever you are.", days: "Friday, Wednesday", colours: "white, pink, light blue", friends: [3, 5, 6, 9] },
-  7: { planet: "Ketu", keywords: "intuition, research, spirituality", gift: "You see beneath the surface and find truths others miss.", days: "Monday, Sunday", colours: "white, light green, smoky grey", friends: [1, 2, 4, 6] },
-  8: { planet: "Saturn", keywords: "discipline, endurance, mastery", gift: "Your success is built slowly and lasts; you are made for mastery.", days: "Saturday, Friday", colours: "dark blue, black, purple", friends: [4, 5, 6, 8] },
-  9: { planet: "Mars", keywords: "courage, energy, compassion", gift: "You are a fighter with a big heart who finishes what others start.", days: "Tuesday, Thursday", colours: "red, coral, pink", friends: [1, 3, 6, 9] },
+export const NUMBER_INFO: Record<number, { planet: string; keywords: string; gift: string; days: string; colours: string }> = {
+  1: { planet: "Sun", keywords: "leadership, originality, independence", gift: "You are a natural initiator who shines when trusted to lead.", days: "Sunday, Monday", colours: "gold, orange, yellow" },
+  2: { planet: "Moon", keywords: "sensitivity, diplomacy, imagination", gift: "You read people beautifully and bring calm and cooperation.", days: "Monday, Friday", colours: "white, cream, light green" },
+  3: { planet: "Jupiter", keywords: "wisdom, optimism, teaching", gift: "You inspire and guide; knowledge flows through you to others.", days: "Thursday, Tuesday", colours: "yellow, purple, pink" },
+  4: { planet: "Rahu", keywords: "innovation, hard work, unconventional thinking", gift: "You see systems differently and build what others say can't be done.", days: "Sunday, Saturday", colours: "electric blue, grey" },
+  5: { planet: "Mercury", keywords: "intelligence, communication, adaptability", gift: "You think fast, connect easily and thrive on variety.", days: "Wednesday, Friday", colours: "green, light grey" },
+  6: { planet: "Venus", keywords: "love, beauty, harmony, comfort", gift: "You create beauty and warmth wherever you are.", days: "Friday, Wednesday", colours: "white, pink, light blue" },
+  7: { planet: "Ketu", keywords: "intuition, research, spirituality", gift: "You see beneath the surface and find truths others miss.", days: "Monday, Sunday", colours: "white, light green, smoky grey" },
+  8: { planet: "Saturn", keywords: "discipline, endurance, mastery", gift: "Your success is built slowly and lasts; you are made for mastery.", days: "Saturday, Friday", colours: "dark blue, black, purple" },
+  9: { planet: "Mars", keywords: "courage, energy, compassion", gift: "You are a fighter with a big heart who finishes what others start.", days: "Tuesday, Thursday", colours: "red, coral, pink" },
 };
 
 export const reduce = (n: number): number => { while (n > 9) n = String(n).split("").reduce((a, d) => a + Number(d), 0); return n; };

@@ -9,6 +9,7 @@ const FEATURES = {
     "Email alerts before each event, switch on or off anytime",
     "Notifications on your phone",
     "Complete Career, Money and Love readings with dated windows",
+    "The full numerology report: 9-year forecast, Pinnacles, name secrets, compatibility and lucky-number checks",
   ],
   premium: [
     "Everything in Plus",
