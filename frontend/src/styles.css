@@ -891,8 +891,8 @@ button.sav-col:hover { transform: translateY(-3px); box-shadow: none; }
 .ranked-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: space-between; }
 .ranked p { margin: 6px 0 0; font-size: 13px; }
 .ranked .why { margin: 6px 0 0; padding-left: 16px; font-size: 13px; color: #d6d2f0; } .ranked .why li { margin: 3px 0; }
-.bar { height: 5px; border-radius: 99px; background: rgba(255, 255, 255, .07); margin-top: 8px; overflow: hidden; }
-.bar span { display: block; height: 100%; border-radius: inherit; background: var(--grad); background-size: 250% 100%; animation: flow 10s linear infinite; }
+.fitbar { height: 5px; border-radius: 99px; background: rgba(255, 255, 255, .07); margin-top: 8px; overflow: hidden; }
+.fitbar span { display: block; height: 100%; border-radius: inherit; background: var(--grad); background-size: 250% 100%; animation: flow 10s linear infinite; }
 .fit { display: inline-block; font-size: 11.5px; padding: 2px 10px; border-radius: 99px; border: 1px solid var(--line2); color: var(--muted); background: rgba(255, 255, 255, .05); white-space: nowrap; }
 .fit.f-excellent-fit, .fit.f-main-source, .fit.s-very-strong, .fit.r-peak { color: #86efac; border-color: rgba(74, 222, 128, .45); background: rgba(74, 222, 128, .1); }
 .fit.f-strong-fit, .fit.f-strong-source, .fit.s-strong, .fit.r-good { color: #67e8f9; border-color: rgba(34, 211, 238, .4); background: rgba(34, 211, 238, .08); }
@@ -904,7 +904,7 @@ button.sav-col:hover { transform: translateY(-3px); box-shadow: none; }
 .windows p { margin: 6px 0 0; font-size: 13.5px; color: #d6d2f0; }
 .w-when { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
 .w-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.small { font-size: 12.5px; margin: 10px 0 0; }
+.w-foot { font-size: 12.5px; margin: 10px 0 0; }
 .chapters { list-style: none; margin: 0; padding: 0 0 0 18px; border-left: 2px solid var(--line2); display: grid; gap: 12px; }
 .chapters > li { position: relative; padding-left: 8px; }
 .chapters > li::before { content: ""; position: absolute; left: -26px; top: 6px; width: 12px; height: 12px; border-radius: 50%; background: var(--dim); box-shadow: 0 0 0 3px rgba(5, 4, 15, .9); }

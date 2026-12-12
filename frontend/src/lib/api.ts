@@ -141,6 +141,11 @@ export function lastBirth(): BirthInput | null {
 export function forgetBirth() { localStorage.removeItem(LAST_KEY); }
 
 // ---------------------------------------------------------------- admin
+export interface ChatCostTotals {
+  messages: number; questions: number; usd: number; usd_per_message: number; usd_per_question: number; engine_only: number;
+  by_mode: Record<string, { messages: number; usd: number }>;
+}
+
 export const admin = {
   overview: () => request<any>("GET", "/api/admin/overview"),
   subscribers: () => request<{ subscribers: any[] }>("GET", "/api/admin/subscribers"),
@@ -149,6 +154,7 @@ export const admin = {
   email: (pk: string, sk: string) => request<{ email: any; html: string | null }>("GET", `/api/admin/email?pk=${encodeURIComponent(pk)}&sk=${encodeURIComponent(sk)}`),
   audit: (days: number) => request<{ audit: any[] }>("GET", `/api/admin/audit?days=${days}`),
   runs: () => request<{ runs: any[] }>("GET", "/api/admin/runs"),
+  chats: (days: number) => request<{ totals: ChatCostTotals; chats: any[] }>("GET", `/api/admin/chats?days=${days}`),
   runWorker: () => post<{ message: string }>("/api/admin/run-worker", {}),
   access: () => request<{ people: { email: string; charts: number; level: Level; comp: boolean; admin: boolean; premium_until?: string | null }[] }>("GET", "/api/admin/access"),
   setAccess: (emails: string[], free: boolean) => post<{ changed: number }>("/api/admin/access", { emails, free }),

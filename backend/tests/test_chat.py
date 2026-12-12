@@ -426,3 +426,19 @@ def test_time_frame_note_lists_windows_inside_and_after():
     note = oracle.time_frame_note(a, "2027-06-12", "2026-12-12")
     assert "inside it: W1" in note and "after it: W2 from 2027-09-01" in note
     assert oracle.time_frame_note(a, "not a date", "2026-12-12") == ""
+
+
+def test_admin_sees_what_each_answer_cost(chat):
+    r, tok = reg(chat, email="cost@example.com", plan="premium")
+    cid = json.loads(r["body"])["user_id"]
+    assert _ask(chat, tok, chart_id=cid)[0] == 202
+    chat["cworker"].handler(chat["invoked"][-1], None)
+    boss = login(chat, "boss@example.com")["token"]
+    out = json.loads(chat["admin"].handler(api_event(method="GET", path="/api/admin/chats", token=boss), None)["body"])
+    row = out["chats"][0]
+    assert row["email"] == "cost@example.com" and row["parts"] == 1 and row["mode"] == "standard"
+    assert float(row["cost_usd"]) > 0 and row["tokens_in"] > 0 and "ttl" not in row
+    t = out["totals"]
+    assert t["messages"] == 1 and t["questions"] == 1 and t["usd"] == float(row["cost_usd"]) == t["usd_per_message"]
+    assert t["by_mode"]["standard"]["messages"] == 1 and t["engine_only"] == 0
+    assert chat["admin"].handler(api_event(method="GET", path="/api/admin/chats", token=tok), None)["statusCode"] == 403

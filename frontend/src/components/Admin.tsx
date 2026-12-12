@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { admin } from "../lib/api";
 
-type Tab = "overview" | "subscribers" | "access" | "emails" | "audit" | "runs";
+type Tab = "overview" | "subscribers" | "access" | "emails" | "audit" | "runs" | "chats";
 const dt = (iso?: string) => (iso ? new Date(iso.split("#")[0]).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "–");
 const KIND: Record<string, string> = {
   welcome: "Welcome / blueprint", alert_digest: "Transit alert", code_login: "Login code", code_change: "Email-change code",
@@ -23,9 +23,9 @@ export function Admin() {
       <div className="card toolbar">
         <h2>Admin panel</h2>
         <div className="seg">
-          {(["overview", "subscribers", "access", "emails", "audit", "runs"] as Tab[]).map((t) => (
+          {(["overview", "subscribers", "access", "emails", "audit", "chats", "runs"] as Tab[]).map((t) => (
             <button key={t} className={tab === t ? "on" : ""} onClick={() => { setTab(t); setSubId(null); }}>
-              {{ overview: "Overview", subscribers: "Subscribers", access: "Free access", emails: "Email log", audit: "Activity", runs: "Worker runs" }[t]}
+              {{ overview: "Overview", subscribers: "Subscribers", access: "Free access", emails: "Email log", audit: "Activity", chats: "Chat costs", runs: "Worker runs" }[t]}
             </button>
           ))}
         </div>
@@ -37,6 +37,7 @@ export function Admin() {
           {tab === "access" && <Access />}
           {tab === "emails" && <Emails />}
           {tab === "audit" && <Audit />}
+          {tab === "chats" && <ChatCosts />}
           {tab === "runs" && <Runs />}
         </>
       )}
@@ -261,6 +262,7 @@ const AUDIT: Record<string, string> = {
   email_changed: "Changed email", unsubscribed: "Unsubscribed", email_bounced: "Email bounced", email_complaint: "Marked as spam",
   email_rejected: "Email rejected", rate_limited: "Rate limited", worker_triggered: "Ran worker manually",
   payment: "Payment", free_access_on: "Free access given", free_access_off: "Free access removed",
+  account_moved: "Plan moved to new email",
 };
 
 function Audit() {
@@ -281,6 +283,62 @@ function Audit() {
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+const usd = (n: unknown) => "$" + Number(n ?? 0).toFixed(Number(n ?? 0) < 1 ? 3 : 2);
+
+/** What every chat answer cost on AWS (list prices, before tax), so the price of Pro and of deep answers can be checked. */
+function ChatCosts() {
+  const [days, setDays] = useState(30);
+  const { data, err } = useLoad(() => admin.chats(days), [days]);
+  const t = data?.totals;
+  return (
+    <div className="card">
+      <div className="toolbar">
+        <h3>Chat answers and their cost {data && `(${data.chats.length})`}</h3>
+        <div className="actions"><DaysPicker days={days} setDays={setDays} /></div>
+      </div>
+      <Err err={err} />
+      {t && (
+        <div className="kpis">
+          <Kpi label="Messages answered" value={t.messages} />
+          <Kpi label="Questions inside them" value={t.questions} />
+          <Kpi label="AWS cost" value={usd(t.usd)} />
+          <Kpi label="Average per message" value={usd(t.usd_per_message)} />
+          <Kpi label="Average per question" value={usd(t.usd_per_question)} />
+          <Kpi label="Deep answers" value={`${t.by_mode.deep?.messages ?? 0} · ${usd(t.by_mode.deep?.usd)}`} />
+          <Kpi label="Engine-only (not counted)" value={t.engine_only} warn />
+        </div>
+      )}
+      {data ? (
+        <div className="scroll">
+          <table className="rtable">
+            <thead><tr><th>When</th><th>Who</th><th>Topic</th><th>Answer</th><th>Questions</th><th>Model</th><th>Tokens in / out</th><th>Cost</th><th>Time</th></tr></thead>
+            <tbody>
+              {data.chats.map((c) => (
+                <tr key={c.sk}>
+                  <td data-label="When" className="rt-main">{dt(c.sk)}</td>
+                  <td data-label="Who">{c.email}</td>
+                  <td data-label="Topic">{c.topic ?? "–"}</td>
+                  <td data-label="Answer" className={c.engine_only || c.llm_error ? "bad" : ""} title={c.llm_error ?? ""}>
+                    {c.mode === "deep" ? "Deep · " : ""}{c.engine_only ? "Engine only" : c.verdict ?? c.type ?? "–"}
+                    {c.llm_error && <div className="muted small">{String(c.llm_error).slice(0, 160)}</div>}
+                  </td>
+                  <td data-label="Questions">{c.parts ?? 1}</td>
+                  <td data-label="Model">{String(c.model ?? "").replace(/claude-/g, "")}</td>
+                  <td data-label="Tokens in / out">{(c.tokens_in ?? 0).toLocaleString()} / {(c.tokens_out ?? 0).toLocaleString()}</td>
+                  <td data-label="Cost">{usd(c.cost_usd)}</td>
+                  <td data-label="Time">{c.seconds}s</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {data.chats.length === 0 && <p className="muted">No chat answers in this period.</p>}
+        </div>
+      ) : !err && <p className="muted">Loading…</p>}
+      <p className="muted">Costs use AWS list prices in US dollars for the tokens each answer used, including the step that splits a message into questions and any retry. Your AWS bill adds tax. A red answer shows why the AI writer failed.</p>
     </div>
   );
 }

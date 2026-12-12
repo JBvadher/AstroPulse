@@ -117,7 +117,7 @@ function Ranked({ r }: { r: LifeReading }) {
               <b>{x.name}</b>
               {x.fit && <span className={`fit f-${cls(x.fit.toLowerCase())}`}>{x.fit}</span>}
             </div>
-            {x.pct !== undefined && <div className="bar" aria-hidden="true"><span style={{ width: `${Math.max(8, Math.min(100, x.pct))}%` }} /></div>}
+            {x.pct !== undefined && <div className="fitbar" aria-hidden="true"><span style={{ width: `${Math.max(8, Math.min(100, x.pct))}%` }} /></div>}
             {x.examples && <p className="muted">Roles: {x.examples}.</p>}
             {!!x.why?.length && <ul className="why">{x.why.map((w) => <li key={w}>{w}</li>)}</ul>}
           </li>
@@ -134,7 +134,7 @@ function WorkType({ items }: { items: { key: string; label: string; score: numbe
       {items.map((x, i) => (
         <li key={x.key} className={i === 0 ? "top" : ""}>
           <div className="ranked-head"><b>{x.label}</b>{i === 0 && <span className="fit f-excellent-fit">Best fit</span>}</div>
-          <div className="bar" aria-hidden="true"><span style={{ width: `${Math.max(6, (100 * Math.max(0, x.score)) / top)}%` }} /></div>
+          <div className="fitbar" aria-hidden="true"><span style={{ width: `${Math.max(6, (100 * Math.max(0, x.score)) / top)}%` }} /></div>
           {!!x.why.length && <ul className="why">{x.why.map((w) => <li key={w}>{w[0].toUpperCase() + w.slice(1)}.</li>)}</ul>}
         </li>
       ))}
@@ -161,7 +161,7 @@ function Windows({ kind, ws }: { kind: LifeKind; ws: LifeWindow[] }) {
           </li>
         ))}
       </ul>
-      <p className="muted small">Windows are the planetary sub-periods (weeks to a few months) when your chart switches a matter on. Act inside them for the best odds; nothing is guaranteed.</p>
+      <p className="muted w-foot">Windows are the planetary sub-periods (weeks to a few months) when your chart switches a matter on. Act inside them for the best odds; nothing is guaranteed.</p>
     </div>
   );
 }
