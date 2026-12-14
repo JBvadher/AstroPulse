@@ -122,3 +122,24 @@ CI runs the first four on every pull request and on `main` (`.github/workflows/c
   the sections Applied now, Paid but not applied, Refunded and Failed; no horizontal overflow; against the deployed
   backend it says the server update is needed.
 - Not yet run against the live Razorpay account (needs the backend deploy).
+
+## Q-011 · 2026-12-14 · Account isolation browser suite (AP-03)
+- `frontend/e2e/accounts.e2e.mjs`, run with `npm run e2e` and in CI (job `e2e`). It builds the site, serves it and
+  drives Chromium (Playwright 1.63.0) against a fake API that issues opaque tokens and checks every chart against its
+  owner. Two made-up people; their charts come from the real engine (`e2e/make_fixtures.py`), which also checks that
+  neither person's details appear in the other's chart.
+- Each check searches page text, form fields, localStorage, sessionStorage and cookies for the other person's name,
+  email, birthplace and chart ids; each scenario also checks the fake API's log for requests or answers that cross
+  accounts (login calls aside).
+- Scenarios: same phone A → B and back (Pixel 7), a new device (desktop), two tabs with a login over the other session,
+  answers held back until after a logout and a new login, direct links (logged out, and Admin for a non-admin), offline
+  logout and reconnect, expired login.
+- On the code before the fixes (main `c6cac56`): 21 of 32 checks passed. Failures: the login box showed the previous
+  person's email; the previous person's account page stayed on screen in another tab; "Welcome to Astro Pulse Pro"
+  appeared for a free account in another tab (seen in the failure screenshot); a late 401 logged the new person out; an expired
+  login and a late chart answer left the previous person's details in storage.
+- During the fix, the suite also caught a regression introduced by the first attempt: keying two sibling components by
+  the same email made React render the account page twice. Fixed with distinct key prefixes.
+- After the fixes: 33 of 33 in three consecutive runs (about 45 s each), then 40 of 40 with the API-level checks added.
+- Limits: fake API, so the real API is covered by the backend tests (`test_charts_are_private_to_their_owner` and the
+  chat job owner check); Chromium only; push notifications blocked; not real phones.

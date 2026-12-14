@@ -111,3 +111,11 @@ Admin; a Pro pass simply runs out). Alternative: end access automatically on a f
 Once a night (03:00 IST) and on demand, captured Razorpay payments that were never applied are applied with exactly the
 webhook's rules: the order must be paid in full and carry the buyer's email and plan. Nothing is charged; there is no
 new paid service (EventBridge Scheduler is already used by the transit scan). Reference: PR #23, AP-01.
+
+## D-017 · 2026-12-14 · Device data when the account changes · PROPOSED
+When the account signed in on a device changes (logout, someone logging in over the session, an expired login, an email
+change), the previous account's remembered form details, last chart and pending question are removed from that device.
+The login box keeps the typed email only in that tab, for 15 minutes, until the login succeeds. The cost: after a
+login expires (30 days), the person types their email again and their chart loads from the server once instead of at
+once. Alternative: keep each account's data on the device, partitioned, until that person logs out. Reference: PR #24,
+AP-03.

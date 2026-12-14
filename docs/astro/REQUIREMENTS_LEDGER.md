@@ -135,13 +135,22 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
 
 ### AP-03 — Account isolation and durable chart ownership
 - Severity: P0 · Phase: 1 · Feedback: 4, 5, 28
-- Status: IMPLEMENTED_UNVERIFIED (2026-12-14, PR #20)
+- Status: IMPLEMENTED_UNVERIFIED (2026-12-14, PRs #20 and #24)
 - Root causes (verified in code):
   - The birth form was prefilled from one device-wide browser key (`astropulse.lastBirth`) that was never cleared at
     logout, so the next person to log in on that device saw the previous person's name and birth details.
   - The phone push subscription and the pending chat job also outlived logout on that device.
   - A chart revealed from the form was only previewed, never saved, unless the person pressed "Save this chart" (free)
     or switched alerts on (paid). So new members had 0 saved charts, and every visit opened the form again.
+  - Found by the browser suite (PR #24), all client-side on the same device:
+    - the login box remembered the last email typed for the whole device (`astropulse.lastEmail`), so the next person
+      saw the previous person's email;
+    - when someone logged in from another tab over an existing session, the open tabs kept showing the previous
+      person's account page, and a late plan answer for the previous account could show its "Welcome to Pro" to the
+      new person (pages kept their state; the plan hook applied answers after the account changed);
+    - a late "please log in again" (401) for an earlier login ended the new person's session;
+    - an expired login left that person's birth details and last chart on the device, and a chart answer that arrived
+      after logout saved it again (the page that asked had been left, so it never saw the logout).
 - Exposure assessment: client-side only, on the same device. The server checks ownership on every chart, reading and
   chat request (`account._own_chart`, chat job owner check, admin-only routes); no server-side cross-account exposure
   was found. API responses are `Cache-Control: no-store`; the service worker only handles push and caches nothing; no
@@ -161,13 +170,22 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
   - [x] Saved data is never silently replaced: the same birth details reuse the saved record; edits happen only in
         My account. Evidence: `test_reregister_active_does_not_email` (existing).
   - [x] Tested: A logout then B login on the same device; refresh; a fresh device restores the saved chart.
-  - [ ] Not tested yet: reverse order, back navigation, concurrent tabs (the app listens for session changes from other
-        tabs), direct URLs, offline and reconnect, expired session (a 401 clears the session in code).
+  - [x] Automated browser suite run in CI on every change (`frontend/e2e/`, job `e2e`): A logout then B login, reverse
+        order, a new device, refresh, back navigation, two tabs with a login over the other session, direct URLs,
+        offline logout and reconnect, expired login, and answers that arrive after the account changed. It searches page
+        text, form fields, localStorage, sessionStorage and cookies for the other person's details, and the fake API's
+        log for any request or answer crossing accounts. Evidence: QUALITY_EVAL Q-011 (40 of 40 after the fixes; 11
+        failures on the code before them).
+  - [x] On any change of account (logout, login over another session, expiry, email change) the previous account's
+        device data is removed; pages holding account data restart for the new account; late answers for an earlier
+        login are dropped and can't end the current one. Decision D-017.
   - [ ] Real Android and iOS check after deploy.
 - Dependencies: backend deploy (saving on reveal works with the deployed backend too).
-- Next step: automate the untested scenarios as a committed end-to-end suite with synthetic fixtures.
+- Next step: after the frontend deploy, the owner checks on two real phones (or a phone and a laptop) that a second
+  account sees nothing of the first; then VERIFIED can be considered. D-007 (incident assessment) stays with the owner.
 - History:
   - 2026-12-14 REPORTED → IMPLEMENTED_UNVERIFIED · PR #20 · evidence: tests and Q-004 · limitations: scenarios above untested; not verified on real devices.
+  - 2026-12-14 IMPLEMENTED_UNVERIFIED (unchanged) · PR #24 · browser suite added; it found the four client paths above, fixed in the same PR · evidence: Q-011 · limitations: fake API (the real API's ownership checks are covered by the backend tests), Chromium only, not real devices.
 
 ### AP-04 — Recompute and cache policy
 - Severity: P1 · Phase: 2 · Feedback: 5
