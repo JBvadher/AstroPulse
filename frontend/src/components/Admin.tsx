@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { admin } from "../lib/api";
+import { Person, admin, chartToInput } from "../lib/api";
+import { openOnHome } from "../lib/hooks";
 
 type Tab = "overview" | "subscribers" | "access" | "emails" | "audit" | "runs" | "chats";
 const dt = (iso?: string) => (iso ? new Date(iso.split("#")[0]).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "–");
@@ -118,6 +119,53 @@ function Kpi({ label, value, warn }: { label: string; value: unknown; warn?: boo
   return <div className={`kpi ${warn && Number(value) > 0 ? "warn" : ""}`}><b>{String(value ?? 0)}</b><span>{label}</span></div>;
 }
 
+const STATE: Record<string, string> = { admin: "Admin", comp: "Free access", pro: "Pro", pro_ended: "Pro ended (keeps Plus)", plus: "Plus", free: "Free" };
+const planOf = (p: Person) => (p.state ? STATE[p.state] : p.admin ? "Admin" : p.comp ? "Free access" : LEVEL[p.level] ?? p.level);
+const rupees = (paise?: number) => (paise ? `₹${Math.round(Number(paise) / 100)}` : "");
+
+/** Every account: people who paid or logged in show up here even before they save a chart. */
+function People({ people }: { people: Person[] }) {
+  const [q, setQ] = useState("");
+  const [which, setWhich] = useState("");
+  const rows = people.filter((p) => (!q || `${p.email} ${p.name ?? ""}`.toLowerCase().includes(q.toLowerCase()))
+    && (!which || (which === "paid" ? !p.comp && !p.admin && p.level !== "free" : which === "comp" ? p.comp : which === "free" ? p.level === "free" : true)));
+  const paid = people.filter((p) => !p.comp && !p.admin && p.level !== "free").length;
+  return (
+    <div className="card">
+      <div className="toolbar">
+        <h3>{people.length} people · {paid} paying</h3>
+        <div className="actions">
+          <input className="search" placeholder="Search email or name" value={q} onChange={(e) => setQ(e.target.value)} />
+          <select value={which} onChange={(e) => setWhich(e.target.value)}>
+            <option value="">Everyone</option><option value="paid">Paying</option><option value="comp">Free access</option><option value="free">Free plan</option>
+          </select>
+        </div>
+      </div>
+      <div className="scroll">
+        <table className="rtable">
+          <thead><tr><th>Email</th><th>Name</th><th>Plan</th><th>Last payment</th><th>Charts</th><th>Alerts on</th><th>Last seen</th><th>Logins</th></tr></thead>
+          <tbody>
+            {rows.map((p) => (
+              <tr key={p.email}>
+                <td data-label="Email" className="rt-main">{p.email}</td><td data-label="Name">{p.name || "–"}</td>
+                <td data-label="Plan"><span className={`pill ${p.level === "free" && !p.comp && !p.admin ? "paused" : "active"}`}>{planOf(p)}</span>
+                  {p.level === "premium" && p.premium_until && !p.comp && !p.admin && <span className="muted"> until {dt(p.premium_until)}</span>}
+                  {p.comp && <span className="muted"> {p.comp_until ? `until ${dt(p.comp_until)}` : "no end date"}{p.comp_reason ? ` · ${p.comp_reason}` : ""}</span>}</td>
+                <td data-label="Last payment">{p.last_payment
+                  ? <span title={`Razorpay payment ${p.last_payment.id}, applied by ${p.last_payment.via}`}>{rupees(p.last_payment.amount)} {LEVEL[p.last_payment.plan === "premium" ? "premium" : p.last_payment.plan === "basic" ? "basic" : "free"] ?? p.last_payment.plan} · {dt(p.last_payment.at)} <span className="muted">({p.last_payment.id})</span></span>
+                  : <span className="muted">–</span>}</td>
+                <td data-label="Charts">{p.charts || <span className="muted">none saved</span>}</td><td data-label="Alerts on">{p.alerts_on ?? "–"}</td>
+                <td data-label="Last seen">{dt(p.last_seen ?? undefined)}</td><td data-label="Logins">{p.logins ?? "–"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {rows.length === 0 && <p className="muted">Nobody matches.</p>}
+      </div>
+    </div>
+  );
+}
+
 function Subscribers({ onOpen }: { onOpen: (id: string) => void }) {
   const { data, err } = useLoad(admin.subscribers, []);
   const [q, setQ] = useState("");
@@ -127,6 +175,8 @@ function Subscribers({ onOpen }: { onOpen: (id: string) => void }) {
   const rows = data.subscribers.filter((s) =>
     (!status || s.status === status) && (!q || `${s.email} ${s.name} ${s.birth?.place}`.toLowerCase().includes(q.toLowerCase())));
   return (
+    <>
+    {data.people && <People people={data.people} />}
     <div className="card">
       <div className="toolbar">
         <h3>{rows.length} of {data.subscribers.length} charts</h3>
@@ -152,6 +202,7 @@ function Subscribers({ onOpen }: { onOpen: (id: string) => void }) {
         </table>
       </div>
     </div>
+    </>
   );
 }
 
@@ -163,7 +214,11 @@ function SubscriberDetail({ id, onBack }: { id: string; onBack: () => void }) {
   return (
     <>
       <div className="card">
-        <button className="link" onClick={onBack}>← All subscribers</button>
+        <div className="toolbar">
+          <button className="link" onClick={onBack}>← All subscribers</button>
+          <button onClick={() => openOnHome({ kind: "preview", input: chartToInput(s), adminId: id, label: `Admin preview of ${s.name || s.email}'s chart` })}>
+            Open chart and readings →</button>
+        </div>
         <h3>{s.name || s.email} <span className={`pill ${s.status}`}>{s.status}</span></h3>
         <ul>
           <li>Email: <b>{s.email}</b></li>
@@ -261,7 +316,7 @@ const AUDIT: Record<string, string> = {
   login_failed: "Wrong login code", logout: "Logged out", chart_updated: "Edited chart", chart_deleted: "Deleted chart",
   email_changed: "Changed email", unsubscribed: "Unsubscribed", email_bounced: "Email bounced", email_complaint: "Marked as spam",
   email_rejected: "Email rejected", rate_limited: "Rate limited", worker_triggered: "Ran worker manually",
-  payment: "Payment", free_access_on: "Free access given", free_access_off: "Free access removed",
+  payment: "Payment", free_access_on: "Free access given", free_access_off: "Free access removed", admin_viewed_chart: "Admin opened a chart",
   account_moved: "Plan moved to new email",
 };
 
@@ -383,15 +438,17 @@ function Access() {
   const [q, setQ] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [days, setDays] = useState("");
+  const [reason, setReason] = useState("");
   if (err) return <Err err={err} />;
   if (!data) return <p className="muted center">Loading…</p>;
-  const rows = data.people.filter((p) => !q || p.email.includes(q.toLowerCase()));
+  const rows = data.people.filter((p) => !q || `${p.email} ${p.name ?? ""}`.toLowerCase().includes(q.toLowerCase()));
   const flip = (e: string) => setPicked((s) => { const n = new Set(s); if (n.has(e)) n.delete(e); else n.add(e); return n; });
   async function apply(emails: string[], free: boolean) {
     if (!emails.length) return;
     setBusy(true); setMsg(null);
     try {
-      const r = await admin.setAccess(emails, free);
+      const r = await admin.setAccess(emails, free, free && days ? Number(days) : null, free ? reason : undefined);
       setMsg(`${free ? "Gave" : "Removed"} free access for ${r.changed} ${r.changed === 1 ? "person" : "people"}.`);
       setPicked(new Set()); setExtra(""); reload();
     } catch (e) { setMsg((e as Error).message); } finally { setBusy(false); }
@@ -404,7 +461,15 @@ function Access() {
           <h3>Free access</h3>
           <p className="muted">Everything unlocked (reports, alerts, notifications and the chat) at no cost. Use it for friends and family.</p>
         </div>
-        <input className="search" placeholder="Search email" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="search" placeholder="Search email or name" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      <div className="access-terms">
+        <label>Free for <select value={days} onChange={(e) => setDays(e.target.value)}>
+          <option value="">no end date</option><option value="7">7 days</option><option value="30">30 days</option>
+          <option value="90">90 days</option><option value="365">1 year</option>
+        </select></label>
+        <input className="search" placeholder="Reason (kept in the activity log)" value={reason} onChange={(e) => setReason(e.target.value)} />
+        <span className="muted">Free access never charges anyone.</span>
       </div>
       <form className="access-add" onSubmit={(e) => { e.preventDefault(); apply(typed, true); }}>
         <input className="search" placeholder="Add emails, separated by commas" value={extra} onChange={(e) => setExtra(e.target.value)} />
@@ -424,7 +489,7 @@ function Access() {
             <span className="access-meta">
               {p.admin ? <span className="pill active">Admin</span> : p.comp ? <span className="pill active">Free access</span>
                 : <span className={`pill ${p.level === "free" ? "paused" : "active"}`}>{LEVEL[p.level]}</span>}
-              <span className="muted">{p.charts} chart{p.charts === 1 ? "" : "s"}</span>
+              <span className="muted">{p.name ? `${p.name} · ` : ""}{p.charts} chart{p.charts === 1 ? "" : "s"}{p.last_seen ? ` · seen ${dt(p.last_seen)}` : ""}{p.comp && p.comp_until ? ` · free until ${dt(p.comp_until)}` : ""}</span>
             </span>
           </label>
         ))}

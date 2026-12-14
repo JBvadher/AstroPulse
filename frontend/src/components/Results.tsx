@@ -1,4 +1,4 @@
-import { CSSProperties, ReactNode, Suspense, lazy, useMemo, useState } from "react";
+import { CSSProperties, ReactNode, Suspense, lazy, useMemo, useRef, useState } from "react";
 import { Blueprint, EventAnalysis } from "../lib/api";
 import { Insight, insights, periodGuide, welcome } from "../lib/insights";
 import { Ashtakavarga } from "./Ashtakavarga";
@@ -28,7 +28,11 @@ const fmt = (iso: string, tz: string) =>
   new Date(iso).toLocaleString(undefined, { timeZone: tz, dateStyle: "medium", timeStyle: "short" });
 const DASHA_LABEL: Record<string, string> = { mahadasha: "Mahadasha", antardasha: "Antardasha", pratyantardasha: "Pratyantar" };
 
-export function Results({ data, greet = false, actions, chartId }: { data: Blueprint; greet?: boolean; actions?: ReactNode; chartId?: string }) {
+export function Results({ data, greet = false, actions, chartId, readOnly = false }: {
+  data: Blueprint; greet?: boolean; actions?: ReactNode; chartId?: string;
+  /** An admin's read-only look at someone's chart: no chat and no alert controls. */
+  readOnly?: boolean;
+}) {
   const { natal, transits, upcoming } = data;
   const tz = natal.birth.timezone;
   const [style, setStyle] = useState<ChartStyle>("north");
@@ -39,9 +43,24 @@ export function Results({ data, greet = false, actions, chartId }: { data: Bluep
   const live = usePlan();
   const level = live?.level ?? data.plan ?? "free";
   const paid = atLeast(level, "basic");
-  const pick = (t: Tab) => { setTab(t); document.querySelector(".tabs")?.scrollIntoView({ behavior: "smooth", block: "start" }); };
+  const tabsTop = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  // A new tab always starts at its top. The tab bar is sticky, so scrolling it "into view" did nothing once it was stuck
+  // under the menu; measure a plain marker just above it instead. The jump is instant (no long animated scroll), and
+  // focus moves to the new tab's content for keyboard and screen-reader users.
+  const pick = (t: Tab) => {
+    setTab(t);
+    requestAnimationFrame(() => {
+      const mark = tabsTop.current;
+      if (!mark) return;
+      const nav = document.querySelector("nav.top")?.getBoundingClientRect().bottom ?? 60;
+      const y = mark.getBoundingClientRect().top + window.scrollY - nav - 6;
+      if (window.scrollY > y + 2) window.scrollTo({ top: Math.max(0, y), behavior: "auto" });
+      panel.current?.focus({ preventScroll: true });
+    });
+  };
   const take = (i: number) => notes[i] && <InsightCard key={i} n={notes[i]} />;
-  const tabs = TABS.filter((t) => t.id !== "money" || data.life?.money); // older servers send no money reading
+  const tabs = TABS.filter((t) => (t.id !== "money" || data.life?.money) && !(readOnly && t.id === "ask")); // older servers send no money reading
   return (
     <div className="results">
       {data.message && <div className={`notice ${data.email_sent === false ? "warn" : ""}`}>{data.message}</div>}
@@ -56,6 +75,7 @@ export function Results({ data, greet = false, actions, chartId }: { data: Bluep
         </div>
       )}
 
+      <div ref={tabsTop} className="tabs-top" aria-hidden="true" />
       <div className="tabs" role="tablist" style={{ ["--n" as string]: tabs.length } as CSSProperties}>
         {tabs.map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} className={`${tab === t.id ? "on" : ""} t-${t.id}`} onClick={() => pick(t.id)}>
@@ -64,6 +84,7 @@ export function Results({ data, greet = false, actions, chartId }: { data: Bluep
         ))}
       </div>
 
+      <div ref={panel} role="tabpanel" tabIndex={-1} className="tab-panel" aria-label={tabs.find((t) => t.id === tab)?.label}>
       {tab === "numbers" && <Suspense fallback={<p className="muted center">Counting your numbers…</p>}><Numerology date={natal.birth.local_iso.slice(0, 10)} name={natal.name} paid={paid} /></Suspense>}
       {tab === "ask" && <AskChat data={data} chartId={chartId ?? (data as Blueprint & { chart?: { user_id: string } }).chart?.user_id} />}
       {(tab === "career" || tab === "money" || tab === "love") && <LifeArea key={tab} data={data} kind={tab} paid={paid} />}
@@ -166,14 +187,15 @@ export function Results({ data, greet = false, actions, chartId }: { data: Bluep
 
       {notes.length > 6 && <div className="insight-pair">{notes.slice(6).map((n, i) => <InsightCard key={i} n={n} />)}</div>}
       </>}
+      </div>
 
       <div className="tab-next">
         {tabs.filter((t) => t.id !== tab).map((t) => <button key={t.id} className={`ghost ${t.id === "ask" ? "ask-next" : ""}`} onClick={() => pick(t.id)}>{t.icon} {t.next}</button>)}
       </div>
-      {actions}
+      {!readOnly && actions}
       <Quote />
       {/* once someone has subscribed, the results stop selling to them */}
-      {!paid && <Plans title="Get every transit report and alert for ₹51" />}
+      {!paid && !readOnly && <Plans title="Get every transit report and alert for ₹51" />}
     </div>
   );
 }

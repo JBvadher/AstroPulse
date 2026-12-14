@@ -1,10 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
-  Blueprint, ChartSummary, Me, chartToInput, deleteChart, getMe, getMyChart, logout, rememberBirth,
-  setSession, getSession, startEmailChange, updateChart, verifyEmailChange,
+  ChartSummary, Me, deleteChart, getMe, logout, setSession, getSession, startEmailChange, updateChart, verifyEmailChange,
 } from "../lib/api";
-import { go } from "../lib/hooks";
-import { Results } from "./Results";
+import { go, openOnHome } from "../lib/hooks";
 import { Plans } from "./Plans";
 import { PushButton } from "./PushButton";
 import { atLeast, openPlans, usePlan } from "../lib/plan";
@@ -18,17 +16,12 @@ const STATUS: Record<string, string> = {
 export function Account() {
   const [me, setMe] = useState<Me | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [view, setView] = useState<Blueprint | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-
-  const [opening, setOpening] = useState<string | null>(null);
-  const viewRef = useRef<HTMLDivElement>(null);
 
   const plan = usePlan();
   const paid = atLeast(plan?.level, "basic");
   const load = () => getMe().then(setMe).catch((e) => setErr(e.message));
   useEffect(() => { load(); }, []);
-  useEffect(() => { if (view) viewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [view]);
 
   if (err) return <div className="notice warn">{err} <button className="link" onClick={() => go("/login")}>Log in</button></div>;
   if (!me) return <p className="muted center">Loading your account…</p>;
@@ -53,9 +46,15 @@ export function Account() {
           </div>
         </div>
         <p className="plan-line">Plan: <b>{plan?.admin ? "Admin (everything unlocked)" : plan?.comp ? "Free full access (gift)" : plan?.level === "premium" ? "Pro" : plan?.level === "basic" ? "Plus" : "Free"}</b>
-          {plan?.level === "premium" && plan.premium_until && <span className="muted"> · until {new Date(plan.premium_until).toLocaleDateString(undefined, { dateStyle: "medium" })}</span>}
+          {plan?.level === "premium" && plan.premium_until && !plan.comp && !plan.admin && <span className="muted"> · until {new Date(plan.premium_until).toLocaleDateString(undefined, { dateStyle: "medium" })}</span>}
           {paid && <> · <PushButton /></>}
           {plan?.level === "basic" && !plan.comp && !plan.admin && <> · <button className="link" onClick={openPlans}>What Pro adds</button></>}</p>
+        {plan?.level === "premium" && plan.premium_until && !plan.comp && !plan.admin && (
+          <p className="muted plan-note">Pro is a 30-day pass, not a subscription: it never charges you again by itself, so there is
+            nothing to cancel. We email you 3 days before it ends, and you can add another month whenever you like; extra months
+            stack. <button className="link" onClick={openPlans}>Add another month</button></p>
+        )}
+        {plan?.level === "basic" && !plan.comp && !plan.admin && <p className="muted plan-note">Plus was a one-time payment and is yours to keep.</p>}
         <EmailChanger email={me.email} onChanged={(m) => { setMe(m); const s = getSession(); if (s) setSession({ ...s, email: m.email }); }} />
       </div>
 
@@ -75,11 +74,7 @@ export function Account() {
               <div className="muted">Alerts sent: {c.alerts_sent ?? 0} · last: {when(c.last_alert_at)} · threshold: {c.min_severity ?? 5}/10</div>
             </div>
             <div className="actions">
-              <button className="secondary" disabled={opening === c.user_id} onClick={() => {
-                setOpening(c.user_id);
-                getMyChart(c.user_id).then(setView).catch(alertErr).finally(() => setOpening(null));
-              }}>{opening === c.user_id ? "Opening…" : "Open"}</button>
-              <button className="secondary" onClick={() => { rememberBirth(chartToInput(c)); go("/"); }}>Use in form</button>
+              <button className="secondary" onClick={() => openOnHome({ kind: "saved", id: c.user_id })}>Open</button>
               {paid ? (
                 <label className="switch" title="Transit alerts by email">
                   <input type="checkbox" checked={c.status === "active"} onChange={(e) => patch(c, { status: e.target.checked ? "active" : "paused" })} />
@@ -97,7 +92,6 @@ export function Account() {
         ))}
       </div>
       {!paid && <div id="plans"><Plans title="Turn on alerts for ₹51" /></div>}
-      {view && <div ref={viewRef} className="opened"><Results data={view} /></div>}
     </div>
   );
 }

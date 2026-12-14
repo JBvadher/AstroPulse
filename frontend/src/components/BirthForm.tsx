@@ -3,17 +3,20 @@ import { BirthInput, ChartSummary, Place, chartToInput, searchPlaces } from "../
 
 interface Props {
   busy: boolean;
-  onSubmit: (input: BirthInput) => void;
+  onSubmit: (input: BirthInput, save: boolean) => void;
   initial?: BirthInput | null;
   sessionEmail?: string | null;
   saved?: ChartSummary[];
   onPick?: (input: BirthInput) => void;
+  /** Tick "save to my account" by default: yes for the account's first chart (almost always your own). */
+  saveDefault?: boolean;
 }
 
 const placeFrom = (b?: BirthInput | null): Place | null =>
   b?.place && b.latitude != null && b.longitude != null ? { label: b.place, lat: Number(b.latitude), lon: Number(b.longitude) } : null;
 
-export function BirthForm({ busy, onSubmit, initial, sessionEmail, saved = [], onPick }: Props) {
+export function BirthForm({ busy, onSubmit, initial, sessionEmail, saved = [], onPick, saveDefault = true }: Props) {
+  const [save, setSave] = useState(saveDefault);
   const [name, setName] = useState(initial?.name ?? "");
   const [date, setDate] = useState(initial?.date ?? "");
   const [time, setTime] = useState(initial?.time ?? "");
@@ -44,7 +47,7 @@ export function BirthForm({ busy, onSubmit, initial, sessionEmail, saved = [], o
   });
 
   return (
-    <form className="form birth-form" onSubmit={(e) => { e.preventDefault(); onSubmit(input()); }}>
+    <form className="form birth-form" onSubmit={(e) => { e.preventDefault(); onSubmit(input(), !!sessionEmail && save); }}>
       <h2>Let's read your sky</h2>
       <p className="muted">The exact time and place you were born decide your Lagna and every house. A few minutes off can shift them, so use your birth certificate time if you can.</p>
       {saved.length > 0 && onPick && (
@@ -83,10 +86,16 @@ export function BirthForm({ busy, onSubmit, initial, sessionEmail, saved = [], o
           <option value="krishnamurti">Krishnamurti (KP)</option>
         </select>
       </label>
+      {sessionEmail && (
+        <label className="save-check">
+          <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} />
+          <span>Save to my account, so it opens straight away next time{!saveDefault && <small> (for someone else's chart, only with their permission)</small>}</span>
+        </label>
+      )}
       <div className="actions">
         <button type="submit" className="reveal-btn" disabled={busy || !date || !time || !placeQuery}>✦ Reveal my chart</button>
       </div>
-      <p className="muted small-print">Free and private. You can save the chart and turn on email alerts once you've seen it.</p>
+      <p className="muted small-print">Private: birth details are used only to compute your chart and are never shared.</p>
     </form>
   );
 }

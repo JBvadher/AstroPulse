@@ -89,6 +89,7 @@ export function PlansPage() {
         <h3>Good to know</h3>
         <p><b>How do I pay?</b> Securely with Razorpay: UPI, cards, net banking and wallets.</p>
         <p><b>Does Pro renew automatically?</b> No. Pro is a 30-day pass. We email you before it ends, and you can add another month anytime; extra months stack.</p>
+        <p><b>Will you email me?</b> Only about your chart: paying switches on transit alerts by email for your saved charts, except any you have switched off. Every email has a one-click stop, and you can switch alerts off for each chart in My account. Phone notifications start only if you allow them in your browser.</p>
         <p><b>Is Plus really one time?</b> Yes. ₹51 once unlocks every report, alerts and phone notifications for as long as Astro Pulse runs.</p>
         <p><b>What is a Deep answer?</b> Pro includes 5 answers a month. For a big decision you can ask for a Deep answer instead: our most capable reasoning model takes longer and weighs every factor more carefully. It costs ₹99 per answer, and if it can't be delivered you get the credit back.</p>
       </div>

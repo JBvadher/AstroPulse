@@ -67,7 +67,10 @@ export async function buy(plan: Product): Promise<Plan | null> {
         try {
           const p = await verifyPayment(r);
           // a deep answer only adds a credit: no need to reload the plan and the open chart
-          if (plan !== "deep") window.dispatchEvent(new Event("astropulse-plan"));
+          if (plan !== "deep") {
+            window.dispatchEvent(new Event("astropulse-plan"));
+            if (p && p.level !== "free") window.dispatchEvent(new CustomEvent("astropulse-welcome", { detail: { plan, until: p.premium_until } }));
+          }
           resolve(p);
         } catch (e) { reject(e); }
       },

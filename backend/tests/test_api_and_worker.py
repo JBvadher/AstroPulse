@@ -558,3 +558,171 @@ def test_pro_renewal_reminder(aws):
     aws["plans"].grant("bob@example.com", "premium", "pay_b2", 15100, "test")
     assert aws["worker"].handler({"now": (u1 - timedelta(days=3)).isoformat()}, None)["pro_reminders"] == 0
     assert len([s for s in aws["sent"][n:] if s[0] == "bob@example.com"]) == 0
+
+
+# --- accounts: people without charts, automatic saving, alerts switched on by paying ---------------------------
+
+def _admin_get(aws, path):
+    tok = login(aws, "boss@example.com")["token"]
+    r = aws["admin"].handler(api_event(method="GET", path=path, token=tok), None)
+    assert r["statusCode"] == 200, r["body"]
+    return json.loads(r["body"])
+
+
+def test_people_who_paid_or_logged_in_without_a_chart_are_listed(aws):
+    login(aws, "nochart@example.com")  # logged in, never saved a chart
+    aws["plans"].grant("payer@example.com", "premium", "pay_x", 15100, "test")  # paid, no chart
+    reg(aws, email="saver@example.com", plan="free")
+    people = {p["email"]: p for p in _admin_get(aws, "/api/admin/access")["people"]}
+    assert people["nochart@example.com"]["charts"] == 0 and people["nochart@example.com"]["level"] == "free"
+    assert people["nochart@example.com"]["logins"] == 1 and people["nochart@example.com"]["last_seen"]
+    assert people["payer@example.com"]["level"] == "premium" and people["payer@example.com"]["charts"] == 0
+    assert people["saver@example.com"]["charts"] == 1 and people["saver@example.com"]["alerts_on"] == 0
+    subs = _admin_get(aws, "/api/admin/subscribers")
+    assert {"nochart@example.com", "payer@example.com", "saver@example.com"} <= {p["email"] for p in subs["people"]}
+    assert [s["email"] for s in subs["subscribers"]] == ["saver@example.com"]
+
+
+def test_accounts_from_before_the_people_index_are_backfilled(aws):
+    # an older account: a plan record and an audit login, but no people row
+    aws["common"].alerts_table().put_item(Item={"pk": "plan#old@example.com", "sk": "plan", "basic": True})
+    aws["activity"].audit("login", "older@example.com", ip="1.2.3.4")
+    people = {p["email"]: p for p in _admin_get(aws, "/api/admin/access")["people"]}
+    assert people["old@example.com"]["level"] == "basic"
+    assert people["older@example.com"]["level"] == "free" and people["older@example.com"]["last_seen"]
+
+
+def test_paying_switches_alerts_on_for_saved_charts(aws):
+    r, tok = reg(aws, plan="free")
+    out = json.loads(r["body"])
+    assert out["status"] == "paused" and out["saved"] is True
+    aws["plans"].grant("asha@example.com", "premium", "pay_9", 15100, "test")
+    item = aws["common"].users_table().get_item(Key={"user_id": out["user_id"]})["Item"]
+    assert item["status"] == "active"
+    # a deep-answer credit is not a plan and changes nothing
+    aws["common"].users_table().update_item(Key={"user_id": out["user_id"]}, UpdateExpression="SET #s = :s",
+                                            ExpressionAttributeNames={"#s": "status"}, ExpressionAttributeValues={":s": "paused"})
+    aws["plans"].grant("asha@example.com", "deep", "pay_10", 9900, "test")
+    assert aws["common"].users_table().get_item(Key={"user_id": out["user_id"]})["Item"]["status"] == "paused"
+    # free access from the admin switches them on too
+    aws["plans"].set_comp("asha@example.com", True, "boss@example.com")
+    assert aws["common"].users_table().get_item(Key={"user_id": out["user_id"]})["Item"]["status"] == "active"
+
+
+def test_unsubscribed_charts_stay_off_after_paying(aws):
+    r, _ = reg(aws, plan="free")
+    uid = json.loads(r["body"])["user_id"]
+    aws["common"].users_table().update_item(Key={"user_id": uid}, UpdateExpression="SET #s = :s",
+                                            ExpressionAttributeNames={"#s": "status"}, ExpressionAttributeValues={":s": "unsubscribed"})
+    aws["plans"].grant("asha@example.com", "basic", "pay_u", 5100, "test")
+    assert aws["common"].users_table().get_item(Key={"user_id": uid})["Item"]["status"] == "unsubscribed"
+
+
+def test_every_revealed_chart_is_saved_and_only_the_first_is_emailed_on_free(aws):
+    r, tok = reg(aws, plan="free")
+    first = json.loads(r["body"])
+    assert first["saved"] is True and first["email_sent"] is True
+    n = len(aws["sent"])
+    other = {**{k: v for k, v in BIRTH.items() if k != "email"}, "name": "Mum", "date": "1965-04-02"}
+    r = aws["register"].handler(api_event(other, token=tok), None)
+    out = json.loads(r["body"])
+    assert r["statusCode"] == 201 and out["saved"] is True and out["email_sent"] is False and len(aws["sent"]) == n
+    assert out["natal"]["lagna"] and out["status"] == "paused"
+    me = json.loads(aws["account"].handler(api_event(method="GET", path="/api/me", token=tok), None)["body"])
+    assert len(me["charts"]) == 2
+
+
+def test_paid_accounts_get_the_dossier_for_each_new_chart(aws):
+    r, tok = reg(aws, plan="basic")
+    n = len(aws["sent"])
+    other = {**{k: v for k, v in BIRTH.items() if k != "email"}, "name": "Dad", "date": "1962-11-20"}
+    out = json.loads(aws["register"].handler(api_event(other, token=tok), None)["body"])
+    assert out["saved"] is True and out["status"] == "active" and out["email_sent"] is True and len(aws["sent"]) == n + 1
+
+
+def test_a_full_account_still_shows_the_chart(aws, monkeypatch):
+    monkeypatch.setattr(aws["register"], "MAX_CHARTS_PER_EMAIL", 1)
+    r, tok = reg(aws, plan="free")
+    other = {**{k: v for k, v in BIRTH.items() if k != "email"}, "date": "1971-07-07"}
+    r = aws["register"].handler(api_event(other, token=tok), None)
+    out = json.loads(r["body"])
+    assert r["statusCode"] == 200 and out["saved"] is False and out["natal"]["lagna"] and "not saved" in out["message"]
+    assert len(aws["common"].users_table().scan()["Items"]) == 1
+
+
+def test_welcome_email_limit_never_blocks_saving(aws, monkeypatch):
+    monkeypatch.setattr(aws["register"], "WELCOME_EMAILS_PER_HOUR", 0)
+    r, _ = reg(aws, plan="basic")
+    out = json.loads(r["body"])
+    assert r["statusCode"] == 201 and out["saved"] is True and out["email_sent"] is False
+    assert len(aws["common"].users_table().scan()["Items"]) == 1
+
+
+def test_switching_alerts_off_is_respected_when_paying_later(aws):
+    r, tok = reg(aws, plan="basic")
+    uid = json.loads(r["body"])["user_id"]
+    p = f"/api/me/charts/{uid}"
+    assert aws["account"].handler(api_event({"status": "paused"}, method="PATCH", path=p, token=tok), None)["statusCode"] == 200
+    aws["plans"].grant("asha@example.com", "premium", "pay_up", 15100, "test")  # upgrading must not undo the opt-out
+    assert aws["common"].users_table().get_item(Key={"user_id": uid})["Item"]["status"] == "paused"
+    assert aws["account"].handler(api_event({"status": "active"}, method="PATCH", path=p, token=tok), None)["statusCode"] == 200
+    item = aws["common"].users_table().get_item(Key={"user_id": uid})["Item"]
+    assert item["status"] == "active" and item["alerts_opt_out"] is False
+
+
+def test_free_access_with_an_end_date_and_reason(aws):
+    from datetime import timedelta
+    admin_tok = login(aws, "boss@example.com")["token"]
+    ev = lambda body: api_event(body, path="/api/admin/access", token=admin_tok)
+    assert aws["admin"].handler(ev({"emails": ["pal@example.com"], "free": True, "days": "abc"}), None)["statusCode"] == 400
+    r = aws["admin"].handler(ev({"emails": ["pal@example.com"], "free": True, "days": 30, "reason": "beta tester"}), None)
+    assert r["statusCode"] == 200
+    plan = aws["plans"].get_plan("pal@example.com")
+    assert plan["comp"] and plan["comp_until"]
+    people = {p["email"]: p for p in _admin_get(aws, "/api/admin/access")["people"]}
+    assert people["pal@example.com"]["state"] == "comp" and people["pal@example.com"]["comp_reason"] == "beta tester"
+    audit = _admin_get(aws, "/api/admin/audit")["audit"]
+    gift = next(a for a in audit if a["kind"] == "free_access_on")
+    assert gift["details"]["reason"] == "beta tester" and gift["details"]["until"]
+    # once the end date passes, the gift stops on its own (and it never touched billing)
+    aws["common"].alerts_table().update_item(Key={"pk": "plan#pal@example.com", "sk": "plan"}, UpdateExpression="SET comp_until = :u",
+                                             ExpressionAttributeValues={":u": (aws["common"].now_utc() - timedelta(days=1)).isoformat()})
+    assert aws["plans"].get_plan("pal@example.com")["level"] == "free"
+    assert not aws["common"].alerts_table().scan(FilterExpression=boto3.dynamodb.conditions.Attr("pk").begins_with("payment#"))["Items"]
+
+
+def test_admin_sees_payments_and_plan_state(aws):
+    aws["plans"].grant("payer@example.com", "premium", "pay_abc", 15100, "webhook")
+    aws["plans"].grant("plus@example.com", "basic", "pay_def", 5100, "checkout")
+    aws["common"].alerts_table().put_item(Item={"pk": "plan#ended@example.com", "sk": "plan", "basic": True,
+                                                "premium_until": "2020-01-01T00:00:00+00:00"})
+    people = {p["email"]: p for p in _admin_get(aws, "/api/admin/access")["people"]}
+    assert people["payer@example.com"]["state"] == "pro" and people["payer@example.com"]["last_payment"]["id"] == "pay_abc"
+    assert people["payer@example.com"]["last_payment"]["via"] == "webhook" and people["payer@example.com"]["payments"] == 1
+    assert people["plus@example.com"]["state"] == "plus"
+    assert people["ended@example.com"]["state"] == "pro_ended" and people["ended@example.com"]["level"] == "basic"
+
+
+def test_admin_chart_preview_is_read_only_and_audited(aws):
+    r, _ = reg(aws, plan="free")
+    uid = json.loads(r["body"])["user_id"]
+    before = aws["common"].users_table().get_item(Key={"user_id": uid})["Item"]
+    out = _admin_get(aws, f"/api/admin/charts/{uid}")
+    assert out["read_only"] and out["owner"] == "asha@example.com" and out["natal"]["lagna"] and out["plan"] == "premium"
+    assert aws["common"].users_table().get_item(Key={"user_id": uid})["Item"] == before
+    audit = _admin_get(aws, "/api/admin/audit")["audit"]
+    assert any(a["kind"] == "admin_viewed_chart" and a.get("user_id") == uid for a in audit)
+    user_tok = login(aws, "asha@example.com")["token"]
+    assert aws["admin"].handler(api_event(method="GET", path=f"/api/admin/charts/{uid}", token=user_tok), None)["statusCode"] == 403
+
+
+def test_charts_are_private_to_their_owner(aws):
+    r, _ = reg(aws, email="a@example.com", plan="free")
+    uid = json.loads(r["body"])["user_id"]
+    other = login(aws, "b@example.com")["token"]
+    for method in ("GET", "PATCH", "DELETE"):
+        r = aws["account"].handler(api_event({"name": "x"} if method == "PATCH" else None, method=method,
+                                             path=f"/api/me/charts/{uid}", token=other), None)
+        assert r["statusCode"] == 404
+    me = json.loads(aws["account"].handler(api_event(method="GET", path="/api/me", token=other), None)["body"])
+    assert me["charts"] == []

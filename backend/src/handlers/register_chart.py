@@ -1,5 +1,7 @@
-"""POST /api/register-chart – compute the Natal Blueprint, store the user
-(pending email confirmation), and send the welcome dossier.
+"""POST /api/register-chart – compute the Natal Blueprint, save it to the signed-in account and, for the account's
+first chart (or when alerts are on), email the welcome dossier. The site calls this every time a signed-in person
+reveals a chart, so charts are saved without an extra step. When the account is full the chart is still returned,
+with saved=false.
 
 POST /api/preview-chart – same computation without storing or emailing.
 GET  /api/sky – current sidereal positions (no personal data).
@@ -20,7 +22,9 @@ from engine.jyotish_core import fmt_lon, nakshatra_info
 from . import activity, auth, common, plans
 from .charts import blueprint_response, natal_from_birth
 
-IP_LIMIT_PER_HOUR = int(os.environ.get("REGISTER_IP_LIMIT_PER_HOUR", "10"))
+IP_LIMIT_PER_HOUR = int(os.environ.get("REGISTER_IP_LIMIT_PER_HOUR", "60"))  # mobile networks share addresses
+EMAIL_LIMIT_PER_HOUR = 30  # charts revealed per account per hour
+WELCOME_EMAILS_PER_HOUR = 4
 PREVIEW_IP_LIMIT_PER_HOUR = int(os.environ.get("PREVIEW_IP_LIMIT_PER_HOUR", "60"))
 MAX_CHARTS_PER_EMAIL = int(os.environ.get("MAX_CHARTS_PER_EMAIL", "5"))
 
@@ -36,6 +40,8 @@ def handler(event, _context):
     session, err = auth.require_session(event)
     if err:
         return err
+    if common.rate_limited(f"register-email#{session['email']}", EMAIL_LIMIT_PER_HOUR):
+        return _bad("You've read a lot of charts in the last hour. Please try again in a little while.", 429)
     level = plans.level_of(session["email"])
     alerts_on = level != "free"
     try:
@@ -53,14 +59,19 @@ def handler(event, _context):
                            ProjectionExpression="user_id, birth, #s, #t", ExpressionAttributeNames={"#s": "status", "#t": "token"})["Items"]
     same = next((u for u in existing if u.get("status") != "unsubscribed" and _same_birth(u.get("birth", {}), inp)), None)
     active = [u for u in existing if u.get("status") != "unsubscribed"]
-    if not same and len(active) >= MAX_CHARTS_PER_EMAIL:
-        return _bad(f"This email already tracks {MAX_CHARTS_PER_EMAIL} charts.", 409)
-    if common.rate_limited(f"email#{inp['email']}", 3, 3600):
-        return _bad("Too many requests for this email. Please try again later.", 429)
 
     natal = natal_from_birth(inp)
     now = common.now_utc()
     view = blueprint_response(natal, now, level)
+    if not same and len(active) >= MAX_CHARTS_PER_EMAIL:
+        # Still show the chart; just don't save it.
+        return common.response(200, {
+            "saved": False, "status": "not_saved", "email_sent": False,
+            "message": f"Your account already holds {MAX_CHARTS_PER_EMAIL} charts, so this one is shown but not saved. "
+                       "Delete one in My account to save it.",
+            **view,
+        })
+    common.touch_person(inp["email"], "chart")
 
     if same and verified and same.get("status") != "active" and alerts_on:
         users.update_item(Key={"user_id": same["user_id"]},
@@ -71,7 +82,7 @@ def handler(event, _context):
         activity.audit("chart_confirmed", inp["email"], same["user_id"], ip, via="session")
         same["status"] = "active"
         return common.response(200, {
-            "user_id": same["user_id"], "status": "active", "email_sent": False,
+            "user_id": same["user_id"], "status": "active", "email_sent": False, "saved": True,
             "message": "This chart is now active. Alerts will arrive at your email.", **view,
         })
 
@@ -81,7 +92,7 @@ def handler(event, _context):
                               ExpressionAttributeNames={"#s": "status"}, ExpressionAttributeValues={":s": "paused"})
         # Already confirmed and tracked: show the chart, don't email again.
         return common.response(200, {
-            "user_id": same["user_id"], "status": "active", "email_sent": False,
+            "user_id": same["user_id"], "email_sent": False, "saved": True,
             "status": "active" if alerts_on else "paused",
             "message": "This chart is already saved to your account." + (" Alerts are active." if same.get("status") == "active" else " Turn on alerts from My account."),
             **view,
@@ -114,6 +125,16 @@ def handler(event, _context):
         })
         activity.audit("signup", inp["email"], user_id, ip, place=inp.get("place"), verified=verified)
 
+    # The welcome dossier goes out for the account's first chart, when alerts are on for this one, or to confirm an
+    # address; other charts (family and friends read by a free account) are saved quietly.
+    want_email = bool(not verified or not active or alerts_on)
+    if not want_email or common.rate_limited(f"email#{inp['email']}", WELCOME_EMAILS_PER_HOUR):
+        return common.response(201 if not same else 200, {
+            "user_id": user_id, "status": ("active" if alerts_on else "paused") if verified else "pending_confirmation",
+            "email_sent": False, "resent": False, "saved": True,
+            "message": "Chart saved to your account." + (" Alerts are on." if alerts_on else ""),
+            **view,
+        })
     base = common.api_base(event)
     unsub = common.unsubscribe_url(base, user_id, token)
     conf = common.confirm_url(base, user_id, token)
@@ -142,6 +163,7 @@ def handler(event, _context):
         "user_id": user_id,
         "status": ("active" if alerts_on else "paused") if verified else "pending_confirmation",
         "email_sent": email_sent,
+        "saved": True,
         "resent": bool(same),
         "message": message,
         **view,

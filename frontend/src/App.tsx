@@ -6,14 +6,15 @@ import { BirthForm } from "./components/BirthForm";
 import { Login } from "./components/Login";
 import { Results } from "./components/Results";
 import {
-  API_URL, BirthInput, Blueprint, ChartSummary, chartToInput, getMe, getMyChart, getSession, lastBirth, previewChart, registerChart,
-  rememberBirth, updateChart,
+  API_URL, ApiError, BirthInput, Blueprint, ChartSource, ChartSummary, admin, cacheChart, cachedChart, chartToInput, getMe,
+  getMyChart, getSession, lastBirth, previewChart, registerChart, rememberBirth, updateChart,
 } from "./lib/api";
 import { atLeast, openPlans, usePlan } from "./lib/plan";
 import { PlansPage } from "./components/PlansPage";
 import { canInstall, captureInstall, install } from "./lib/push";
 import { PushButton } from "./components/PushButton";
-import { go, useRoute, useSession } from "./lib/hooks";
+import { Welcome } from "./components/Welcome";
+import { go, hasOpenIntent, takeOpenIntent, useRoute, useSession } from "./lib/hooks";
 
 const SolarSystem3D = lazy(() => import("./components/SolarSystem3D"));
 
@@ -68,64 +69,171 @@ export default function App() {
       {route === "/plans" && <PlansPage />}
       {/* Home stays mounted behind the plans page so an open chart is still there when you come back. */}
       {!isPrivate && <div hidden={route === "/plans"}><Home signedIn={session?.email ?? null} formOpen={formOpen} setFormOpen={setFormOpen} cta={cta} /></div>}
+      <Welcome />
     </main>
     </>
   );
 }
 
-type Source = { kind: "preview"; input: BirthInput } | { kind: "saved"; chart: ChartSummary };
+type Source = ChartSource;
+const STALE_MS = 30 * 60 * 1000; // a remembered chart older than this is refreshed in the background (the sky moves)
+const FULL_NOTE = "Your account already holds 5 charts, so this one is shown but not saved. Delete one in My account to save it.";
 
 function Home({ signedIn, formOpen, setFormOpen, cta }: { signedIn: string | null; formOpen: boolean; setFormOpen: (v: boolean) => void; cta: number }) {
-  const [data, setData] = useState<Blueprint | null>(null);
-  const [source, setSource] = useState<Source | null>(null);
+  // A signed-in person sees their last chart at once on a reload (unless another page asked to open a different one).
+  const first = useRef(signedIn && !hasOpenIntent() ? cachedChart(signedIn) : null);
+  const [data, setData] = useState<Blueprint | null>(first.current?.data ?? null);
+  const [source, setSource] = useState<Source | null>(first.current?.source ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [initial, setInitial] = useState<BirthInput | null>(lastBirth);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [initial, setInitial] = useState<BirthInput | null>(() => lastBirth(signedIn));
   const [formKey, setFormKey] = useState(0);
   const [saved, setSaved] = useState<ChartSummary[]>([]);
   const resultsRef = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
+  const account = useRef(signedIn);
+  const sourceRef = useRef<Source | null>(null);
+  sourceRef.current = source;
 
+  const scrollToResults = () => setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
+  /** Show a chart, remember it for this account on this device, and (when the person asked for it) scroll to it.
+   * `who` is the account that asked for it: an answer that arrives after a logout or a switch of account is dropped,
+   * so one person's chart can never appear in the next person's session. */
+  function show(r: Blueprint, s: Source, who: string | null, opts: { scroll?: boolean; note?: string | null } = {}) {
+    if (who !== account.current) return;
+    setData(r); setSource(s); setNotice(opts.note ?? null); setFormOpen(false);
+    cacheChart(who, s, r);
+    if (opts.scroll !== false) scrollToResults();
+  }
   const refreshSaved = () => getMe().then((m) => { setSaved(m.charts); return m.charts; }).catch(() => [] as ChartSummary[]);
-  useEffect(() => {
-    if (!signedIn) { setSaved([]); return; }
-    refreshSaved().then((charts) => { if (!lastBirth() && charts[0]) pick(chartToInput(charts[0])); });
-  }, [signedIn]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => { if (data) setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 120); }, [data]);
-
   function pick(b: BirthInput) { setInitial(b); setFormKey((k) => k + 1); }
 
   async function run(fn: () => Promise<void>) {
     setBusy(true); setError(null);
     try { await fn(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
-  const openSaved = (c: ChartSummary) => run(async () => {
+  const openSaved = (c: ChartSummary, scroll = true) => run(async () => {
+    const who = account.current;
     const r = await getMyChart(c.user_id);
-    setData(r); setSource({ kind: "saved", chart: c }); setFormOpen(false);
+    show(r, { kind: "saved", chart: r.chart ?? c }, who, { scroll });
   });
-  // After a purchase, reload the open chart so locked reports arrive.
-  const sourceRef = useRef<Source | null>(null);
-  sourceRef.current = source;
+  /** Quietly bring an open chart up to date (no spinner, no scrolling). */
+  const refreshOpen = (c: ChartSummary) => {
+    const who = account.current;
+    getMyChart(c.user_id).then((r) => show(r, { kind: "saved", chart: r.chart ?? c }, who, { scroll: false })).catch(() => undefined);
+  };
+  /** Another page (My account, Admin) asked to open a chart here. */
+  function consumeIntent(charts: ChartSummary[]): boolean {
+    const it = takeOpenIntent();
+    if (!it) return false;
+    if (it.kind === "saved") {
+      const c = charts.find((x) => x.user_id === it.id);
+      if (!c) return false;
+      openSaved(c);
+      return true;
+    }
+    const who = account.current;
+    run(async () => {
+      // Admins see someone's saved chart through an audited, read-only route; older servers only have the plain preview.
+      let r: Blueprint | null = null;
+      if (it.adminId) r = await admin.chart(it.adminId).catch((e) => { if (e instanceof ApiError && [404, 405].includes(e.status)) return null; throw e; });
+      show(r ?? await previewChart(it.input), it, who);
+    });
+    return true;
+  }
+
+  useEffect(() => {
+    const prev = account.current;
+    account.current = signedIn;
+    if (!signedIn) {
+      setSaved([]); setData(null); setSource(null); setNotice(null); setInitial(null); setFormKey((k) => k + 1);
+      return;
+    }
+    if (prev !== signedIn) {
+      // Someone else logged in on this device: never show the previous person's chart or birth details.
+      const c = cachedChart(signedIn);
+      setData(c?.data ?? null); setSource(c?.source ?? null); setNotice(null);
+      setInitial(lastBirth(signedIn)); setFormKey((k) => k + 1);
+    }
+    let live = true;
+    refreshSaved().then((charts) => {
+      if (!live || account.current !== signedIn) return;
+      if (!lastBirth(signedIn) && charts[0]) pick(chartToInput(charts[0]));
+      if (consumeIntent(charts)) return;
+      const c = cachedChart(signedIn);
+      const id = c?.source.kind === "saved" ? c.source.chart.user_id : null;
+      const still = id ? charts.find((x) => x.user_id === id) : undefined;
+      if (c && still) {
+        setSource({ kind: "saved", chart: still });
+        if (Date.now() - c.at > STALE_MS) refreshOpen(still);
+      } else if (c?.source.kind === "preview") {
+        // a chart that couldn't be saved stays on screen as it is
+      } else if (charts[0]) {
+        openSaved(charts[0]); // just logged in: their blueprint opens straight away, no form
+      } else {
+        setData(null); setSource(null);
+      }
+    });
+    return () => { live = false; };
+  }, [signedIn]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const on = () => { refreshSaved().then((charts) => consumeIntent(charts)); };
+    window.addEventListener("astropulse-open", on);
+    return () => window.removeEventListener("astropulse-open", on);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // After a purchase, reload the open chart so locked reports arrive and the alerts switch shows on.
   useEffect(() => {
     const on = async () => {
+      refreshSaved();
       const s = sourceRef.current;
       if (!s) return;
-      try { const r = s.kind === "saved" ? await getMyChart(s.chart.user_id) : await previewChart(s.input); setData(r); } catch { /* keep current view */ }
+      const who = account.current;
+      try {
+        if (s.kind === "saved") { const r = await getMyChart(s.chart.user_id); show(r, { kind: "saved", chart: r.chart ?? s.chart }, who, { scroll: false }); }
+        else if (!s.label) show(await previewChart(s.input), s, who, { scroll: false });
+      } catch { /* keep current view */ }
     };
     window.addEventListener("astropulse-plan", on);
     return () => window.removeEventListener("astropulse-plan", on);
-  }, []);
-  const submit = (input: BirthInput) => run(async () => {
-    rememberBirth(input);
-    const r = await previewChart(input);
-    setData(r); setSource({ kind: "preview", input }); setFormOpen(false);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const submit = (input: BirthInput, save: boolean) => run(async () => {
+    const who = account.current;
+    rememberBirth(signedIn, input);
+    let r: Blueprint & { user_id?: string; saved?: boolean };
+    let note: string | null = null;
+    try {
+      // Saved to the account (the default for your own chart), so it opens straight away next time on any device.
+      r = save ? await registerChart(input) : await previewChart(input);
+    } catch (e) {
+      if (!save || !(e instanceof ApiError) || ![409, 429].includes(e.status)) throw e;
+      r = await previewChart(input); // older servers refuse a full or busy account: still show the chart
+      note = e.status === 409 ? FULL_NOTE : "This chart is shown but not saved yet. Open it again in a little while to save it.";
+    }
+    if (who !== account.current) return;
+    let src: Source = { kind: "preview", input };
+    if (r.saved !== false && r.user_id) {
+      const charts = await refreshSaved();
+      const c = charts.find((x) => x.user_id === r.user_id);
+      if (c) src = { kind: "saved", chart: c };
+    } else if (r.saved === false) {
+      note = r.message ?? FULL_NOTE;
+    }
+    show(r, src, who, { note });
   });
-  // Signed in with a saved chart: the main button opens it. Otherwise it opens the form.
   // The form needs an account: alerts and saved charts all hang off the email you log in with.
   const openForm = () => { if (signedIn) setFormOpen(true); else setLoginOpen(true); };
-  const primary = () => { if (signedIn && saved[0]) openSaved(saved[0]); else openForm(); };
+  // Signed in with a saved chart: the main button shows it (without recomputing if it's already open).
+  const primary = () => {
+    if (!signedIn || !saved.length) { openForm(); return; }
+    const openId = source?.kind === "saved" ? source.chart.user_id : null;
+    if (data && openId && saved.some((x) => x.user_id === openId)) { scrollToResults(); return; }
+    openSaved(saved[0]);
+  };
   useEffect(() => { if (cta) primary(); }, [cta]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const hasSaved = !!(signedIn && saved.length);
@@ -154,7 +262,8 @@ function Home({ signedIn, formOpen, setFormOpen, cta }: { signedIn: string | nul
       {busy && !formOpen && <OrbitLoader label="Opening your blueprint…" />}
       {error && !formOpen && <div className="notice warn">{error}</div>}
       <Modal open={formOpen} onClose={() => !busy && setFormOpen(false)} label="Your birth details">
-        <BirthForm key={formKey} busy={busy} onSubmit={submit} initial={initial} sessionEmail={signedIn} saved={saved} onPick={pick} />
+        <BirthForm key={formKey} busy={busy} onSubmit={submit} initial={initial} sessionEmail={signedIn} saved={saved} onPick={pick}
+          saveDefault={saved.length === 0} />
         {busy && <OrbitLoader label="Reading your sky with Swiss Ephemeris…" />}
         {error && <div className="notice warn">{error}</div>}
       </Modal>
@@ -163,10 +272,21 @@ function Home({ signedIn, formOpen, setFormOpen, cta }: { signedIn: string | nul
           intro="Your chart, alerts and reports are saved to your email. No password: we send you a 6-digit code." />
       </Modal>
       <div ref={resultsRef} className="anchor" />
+      {data && source?.kind === "preview" && source.label && (
+        <div className="notice admin-preview">
+          <b>{source.label}</b> · read-only: nothing here changes their account.
+          <button className="link" onClick={() => { setData(null); setSource(null); go("/admin"); }}>← Back to admin</button>
+        </div>
+      )}
+      {notice && data && <div className="notice">{notice}</div>}
       {data && source && (
-        <Results data={data} greet chartId={source.kind === "saved" ? source.chart.user_id : undefined} actions={
-          <AlertsCard source={source} saved={saved} onOpen={openSaved}
-            onSaved={(c) => { if (c) setSource({ kind: "saved", chart: c }); refreshSaved(); }} />
+        <Results data={data} greet readOnly={source.kind === "preview" && !!source.label}
+          chartId={source.kind === "saved" ? source.chart.user_id : undefined} actions={
+          <AlertsCard source={source} saved={saved} onOpen={(c) => openSaved(c)}
+            onSaved={(c) => {
+              if (c) { setSource({ kind: "saved", chart: c }); setNotice(null); if (data) cacheChart(account.current, { kind: "saved", chart: c }, data); }
+              refreshSaved();
+            }} />
         } />
       )}
     </>
@@ -184,9 +304,14 @@ function AlertsCard({ source, saved, onOpen, onSaved }: {
   const chart = source.kind === "saved" ? source.chart : null;
   const on = chart?.status === "active";
 
+  if (source.kind === "preview" && source.label) {
+    return <div className="card reveal alerts-card"><p className="muted">{source.label}. It is not saved to your account.</p></div>;
+  }
+
   async function save() {
     if (source.kind !== "preview") return null;
     const r = await registerChart(source.input);
+    if (r.saved === false || !r.user_id) throw new Error(r.message ?? FULL_NOTE);
     const me = await getMe();
     const c = me.charts.find((x) => x.user_id === r.user_id) ?? null;
     onSaved(c);
@@ -236,7 +361,7 @@ function AlertsCard({ source, saved, onOpen, onSaved }: {
       {paid && on && <div className="alerts-push"><PushButton /></div>}
       <div className="alerts-foot">
         {chart ? <span className="muted">✓ Saved to your account</span>
-          : !paid && <button className="link" disabled={busy} onClick={saveOnly}>{busy ? "Saving…" : "Save this chart to my account"}</button>}
+          : <button className="link" disabled={busy} onClick={saveOnly}>{busy ? "Saving…" : "Save this chart to my account"}</button>}
         {saved.filter((x) => x.user_id !== chart?.user_id).slice(0, 3).map((x) => (
           <button key={x.user_id} className="chip" onClick={() => onOpen(x)}>{x.name || x.birth.place || x.birth.date}</button>
         ))}

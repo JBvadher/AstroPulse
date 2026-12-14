@@ -1,4 +1,5 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 const reduced = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
@@ -317,13 +318,16 @@ export function Modal({ open, onClose, label, children }: { open: boolean; onClo
     return () => { document.body.style.overflow = prev; removeEventListener("keydown", key); };
   }, [open]);
   if (!open) return null;
-  return (
+  // Rendered into <body>, outside <main>: inside it the modal shared main's stacking layer, so the page footer (which
+  // comes after main) painted its links over the bottom of the form.
+  return createPortal(
     <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="modal" role="dialog" aria-modal="true" aria-label={label} ref={box}>
         <button className="modal-x" onClick={onClose} aria-label="Close">×</button>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -335,10 +339,14 @@ export function FactTicker({ items }: { items: string[] }) {
     const t = setInterval(() => setI((x) => (x + 1) % items.length), 7000);
     return () => clearInterval(t);
   }, [items]);
+  // Every fact sits in the same grid cell and only one is visible, so the box is always as tall as the longest fact
+  // and the page below never jumps when the fact changes (on phones that read as the text moving while you read).
   return (
-    <div className="fact" aria-live="polite">
+    <div className="fact">
       <span className="fact-tag">Did you know</span>
-      <span key={i} className="fact-text">{items[i]}</span>
+      <span className="fact-stack" aria-live="polite">
+        {items.map((t, j) => <span key={j} className={`fact-text ${j === i ? "on" : ""}`} aria-hidden={j !== i}>{t}</span>)}
+      </span>
     </div>
   );
 }
