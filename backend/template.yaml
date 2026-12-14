@@ -369,6 +369,10 @@ Resources:
             - Effect: Allow
               Action: ses:GetAccount
               Resource: "*"
+            # Free access switches alerts on for the person's saved charts (plans.switch_alerts_on); nothing else is written.
+            - Effect: Allow
+              Action: dynamodb:UpdateItem
+              Resource: !GetAtt UsersTable.Arn
       Events:
         AdminGet:
           Type: HttpApi
@@ -393,6 +397,14 @@ Resources:
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref AlertsTable }
         - DynamoDBCrudPolicy: { TableName: !Ref LogsTable }
+        # A payment switches alerts on for the payer's saved charts (plans.switch_alerts_on): find them by email, update status.
+        - Statement:
+            - Effect: Allow
+              Action: dynamodb:Query
+              Resource: !Sub "${UsersTable.Arn}/index/EmailIndex"
+            - Effect: Allow
+              Action: dynamodb:UpdateItem
+              Resource: !GetAtt UsersTable.Arn
       Events:
         Plan:
           Type: HttpApi
