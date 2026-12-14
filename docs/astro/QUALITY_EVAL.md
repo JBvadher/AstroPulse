@@ -10,7 +10,7 @@ Last updated: 2026-12-14.
 
 | Check | Command | Covers |
 |---|---|---|
-| Backend tests | `cd backend && python -m pytest` | Engine reference values (ayanamsa, ingresses, stations, eclipses, reference charts, Ashtakavarga invariants), transit scanner, question engine, life readings, API, auth, payments, admin, alerts (moto-mocked AWS) |
+| Backend tests | `cd backend && python -m pytest` | Engine reference values (ayanamsa, ingresses, stations, eclipses, reference charts, Ashtakavarga invariants), transit scanner, question engine, life readings, API, auth, payments, admin, alerts (moto-mocked AWS), and a static check of each function's AWS permissions (moto does not enforce IAM) |
 | Template lint | `cd backend && cfn-lint template.yaml` | SAM / CloudFormation template |
 | Frontend build | `cd frontend && npm ci && npm run build` | TypeScript type check and production build |
 | Ledger completeness | `python scripts/check_ledger.py` | Every AP ID present with a valid status; VERIFIED and RELEASED entries cite evidence |
@@ -96,3 +96,15 @@ CI runs the first four on every pull request and on `main` (`.github/workflows/c
 
 ## Q-008 · Mobile performance baseline (directive 6)
 - Not measured yet: no LCP or INP figures, lab or field. Q-002 is the only layout-shift figure (lab).
+
+## Q-009 · 2026-12-14 · AWS permissions for switching alerts on (AP-07, AP-02)
+- Found by reading `template.yaml` against PR #20 before the backend deploy: the payments function had no access to the
+  charts table and the admin function had read-only access, so switching alerts on after a payment or free access
+  would fail silently in AWS (the calls are wrapped in `try/except`). moto does not enforce IAM, so the API tests passed.
+- Fix (PR #22): payments may Query `EmailIndex` and UpdateItem the charts table; admin may UpdateItem it. Neither may
+  create or delete charts.
+- New test `backend/tests/test_template_permissions.py`: on the previous template it fails listing exactly the three
+  missing permissions; with the fix it passes. Full suite on the PR #22 branch (`198c538`): **198 passed**;
+  `cfn-lint`: no errors.
+- Rule for future changes: when a handler starts touching another table or index, add a row to `REQUIRED` in that
+  test and the permission to `template.yaml`.

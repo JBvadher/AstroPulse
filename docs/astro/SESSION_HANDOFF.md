@@ -5,14 +5,16 @@ before trusting it.
 
 ## Current state (2026-12-14)
 
-- `main` at `4c5a37d` (PR #20 merged), plus the pull request that adds this file, the directive copy, the ledger, the
-  decision log, the knowledge registry, the quality log and the CI ledger check.
+- `main` at `4c5a37d` (PR #20 merged), then PR #22 (AWS permissions for switching alerts on) and the pull request that
+  adds this file, the directive copy, the ledger, the decision log, the knowledge registry, the quality log and the CI
+  ledger check.
 - Other branches: `wip/flow-chat` holds an unfinished experiment (Claude Haiku 5.5 for chat conversation). Do not merge
   it before the AP-20 benchmark (DECISIONS D-003, D-010). `fix/accounts-p0` was merged as PR #20.
 - Backend last deployed by the owner on 2026-12-12, before PRs #16 to #20. Until the next `sam deploy`, the live API
   lacks: Bedrock chat (PR #16), server-side life readings changes (PRs #17, #18), the numerology and Ashtakavarga
   changes that need the server (PR #19), and the account fixes (PR #20: people list, free-access end dates, saving
-  rules, alerts on after paying, admin preview route). The frontend is deployed by GitHub Pages and falls back safely.
+  rules, alerts on after paying, admin preview route) and PR #22 (permissions the payments and admin functions need to
+  switch alerts on). The frontend is deployed by GitHub Pages and falls back safely.
 
 ## Done this session
 
@@ -22,11 +24,13 @@ before trusting it.
   recompute on reload), AP-06 (form overlap fixed; moving text not reproduced), AP-07 (welcome, alerts on after paying
   with disclosure, opt-outs kept), AP-08 (tab scroll and focus), AP-13 (Use in form removed), AP-14 (audited read-only
   admin preview), AP-15 (Pro explained as a pass, Add another month).
+- PR #22: AWS permissions that PR #20 needed but lacked (payments and admin switching alerts on), found by reading the
+  template before deploy, with a static permissions test.
 - Durable files created (this folder, `CLAUDE.md`, the directive copy, `scripts/check_ledger.py`, CI step).
 
 ## Tests actually run
 
-See QUALITY_EVAL Q-001 to Q-004: 196 backend tests pass, `cfn-lint` clean, frontend builds, question-engine evaluation
+See QUALITY_EVAL Q-001 to Q-004 and Q-009: 196 backend tests pass, `cfn-lint` clean, frontend builds, question-engine evaluation
 0 problems, browser checks of the account flows, overlap measured before and after, layout shift measured (lab).
 
 ## Waiting on the owner

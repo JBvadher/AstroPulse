@@ -23,6 +23,8 @@ instructions conflict, stop that piece of work and record the conflict there; ne
   Never hardcode them.
 - Status words and evidence rules are in directive section 7. Never mark an AP ID `VERIFIED` without acceptance evidence
   or `RELEASED` without deployment evidence.
+- The backend tests run on moto, which does not enforce IAM. When a handler starts touching another table or index,
+  add the permission to `backend/template.yaml` and a row to `REQUIRED` in `backend/tests/test_template_permissions.py`.
 - P0 fixes need regression tests. Astrology text must follow directive section 0: no invented observations,
   surveillance claims, guarantees or fear.
 - Checks to run: `cd backend && python -m pytest && cfn-lint template.yaml`, `cd frontend && npm run build`, and

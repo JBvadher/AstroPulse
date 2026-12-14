@@ -113,12 +113,14 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
   - [x] Free access is separate from billing and never creates a charge or payment record. Evidence: same test.
   - [x] Expired free access stops on its own. Evidence: same test.
   - [x] Non-admins get 403. Evidence: `test_admin_free_access_for_friends`.
+  - [x] The admin function may switch the person's alerts on in AWS (PR #22). Evidence: Q-009.
   - [ ] Test duplicate names and mixed-case or padded emails in search and grant (emails are lowercased and trimmed in code).
   - [ ] Production check after the backend deploy (end dates and reasons need the new backend; the deployed one ignores them).
 - Dependencies: backend deploy.
 - Next step: the two missing tests, then verify in production.
 - History:
   - 2026-12-14 REPORTED → IMPLEMENTED_UNVERIFIED · PR #20 · evidence: tests above · limitations: not deployed.
+  - 2026-12-14 IMPLEMENTED_UNVERIFIED (unchanged) · PR #22 · admin permission to switch alerts on · evidence: Q-009.
 
 ### AP-03 — Account isolation and durable chart ownership
 - Severity: P0 · Phase: 1 · Feedback: 4, 5, 28
@@ -207,6 +209,8 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
   - [x] Paying or receiving free access switches email alerts on for saved charts, except charts the person switched
         off. Evidence: `test_paying_switches_alerts_on_for_saved_charts`, `test_switching_alerts_off_is_respected_when_paying_later`, `test_unsubscribed_charts_stay_off_after_paying`.
   - [x] Disclosed before paying (plans card and plans page) and in the welcome; every email has a one-click stop.
+  - [x] The payments and admin functions have the AWS permissions to switch alerts on (missing in PR #20, found before
+        deploy, fixed in PR #22). Evidence: `tests/test_template_permissions.py` (QUALITY_EVAL Q-009).
   - [ ] In-app alerts (an alert inbox inside the site) do not exist yet; the directive's default is in-app (AP-19).
   - [ ] Quiet hours and time-zone-aware sending (the worker runs at fixed UTC times).
   - [ ] Tests for renewal, cancellation, denied permission and duplicate webhooks for the welcome itself.
@@ -214,6 +218,7 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
   (DECISIONS D-005). The owner may prefer asking in the welcome instead.
 - History:
   - 2026-12-14 REPORTED → IN_PROGRESS · PR #20 · evidence: tests above, Q-004 · limitations: no in-app alerts or quiet hours.
+  - 2026-12-14 IN_PROGRESS (unchanged) · PR #22 · missing IAM permissions for switching alerts on fixed before deploy · evidence: Q-009.
 
 ### AP-08 — Tab navigation
 - Severity: P1 · Phase: 2 · Feedback: 9
