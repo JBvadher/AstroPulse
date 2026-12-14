@@ -70,6 +70,19 @@ def wire_model(model: str) -> str:
     return model
 
 
+def flow_model() -> str:
+    """Everyday chat (and routing) runs on a fast, inexpensive model. Full readings keep CHAT_MODEL."""
+    return os.environ.get("CHAT_FLOW_MODEL", "claude-haiku-5-5")
+
+
+def flow_effort() -> str:
+    return os.environ.get("CHAT_FLOW_EFFORT", "low")
+
+
+def flow_max_tokens() -> int:
+    return int(os.environ.get("CHAT_FLOW_MAX_TOKENS", "6000"))
+
+
 def max_tokens(deep: bool = False) -> int:
     """Upper bound per answer call. Bedrock reserves max_tokens against the account's tokens-per-minute quota when a
     request starts (Fable output counts several times over), so keep it near what an answer really needs."""
@@ -298,9 +311,9 @@ def _turns(history: list[dict]) -> str:
 
 
 def plan(question: str, history: list[dict], today_iso: str, client=None) -> tuple[Plan | None, dict, str]:
-    """Routing is a light task, so it always runs on the standard model at low effort."""
+    """Routing is a light task, so it runs on the fast chat model at low effort."""
     content = f"Today's date: {today_iso}{_turns(history)}\n\nMessage: {question}"
-    model = model_id(False)
+    model = flow_model()
     parsed, msg = _call(PLAN_SYSTEM, [{"role": "user", "content": content}], Plan, "low", 4000, client, model=model)
     if parsed is not None:
         parsed.questions = [q for q in parsed.questions if q.question.strip()][:MAX_QUESTIONS]
@@ -341,6 +354,86 @@ def answer(dossier_text: str, question: str, context: str, history: list[dict], 
         used.append((model, usage_of(msg)))
         stop = getattr(msg, "stop_reason", None)
     return parsed, used, stop
+
+
+# --- free-flowing chat -------------------------------------------------------------------------
+
+class ChatReply(BaseModel):
+    reply: str = Field(description="The reply the user reads: plain, warm language, 40 to 220 words in short "
+                                   "paragraphs; lines may start with '- ' for a short list")
+    lean: Literal[tuple(LEANS)] = Field(  # type: ignore[valid-type]
+        description="For one yes/no or should-I question: yes, likely_yes, too_close, likely_no or no. Otherwise "
+                    "not_yes_no")
+    evidence: list[str] = Field(description="Ids of the dossier lines the reply relies on (never shown in the text)")
+    follow_ups: list[str] = Field(description="Up to 3 short follow-up questions the user might ask next, in their "
+                                              "words")
+
+
+CHAT_SYSTEM = """You are Astro Pulse, a Vedic astrologer chatting with a person about their own birth chart. You
+think like a senior KP and Parashari astrologer and talk like a kind, clear friend.
+
+Each message comes with a DOSSIER computed by the app's engine from Swiss Ephemeris (Lahiri ayanamsa for Parashari,
+Krishnamurti with Placidus cusps for KP). Its lines carry ids: N birth-chart promise, K the KP reading, D the running
+planetary periods, T transits and the day's panchang, P the chart for the moment of asking, W timing windows. A
+CONSENSUS line gives the computed overall lean. Earlier turns of the conversation are included so you can follow up
+naturally.
+
+Rules:
+- Answer exactly what was asked, directly, in the first sentence. Then explain the main reason or two in everyday
+  words. Keep it short unless the user asks for detail; they can always ask a follow-up.
+- Use only facts in the dossier. Never invent a placement, period, yoga, date or degree. Timing comes only from W
+  windows or D lines, written like "26 Jan 2028". If the dossier can't support something, say so plainly.
+- For a yes/no question the lean must agree with the CONSENSUS or be at most one step softer or firmer (yes,
+  likely_yes, too_close, likely_no, no). Factors often pull both ways: weigh them and say which side wins and why.
+- Explain any technical word in the same sentence, or better, say what it means instead. Never put ids, scores or
+  degrees in the reply.
+- Greetings, thanks and small talk get a short friendly reply that offers help; set lean to not_yes_no.
+- If the message has several questions, answer each in its own short paragraph and set lean to not_yes_no.
+- Warm and honest, never fearful. No guarantees. Never predict death, accidents or disasters. For health, legal or
+  money matters, add that a doctor, lawyer or adviser should be consulted.
+- Reply in the user's language if they wrote in Hindi or Gujarati (in its own script or in Latin letters); otherwise
+  in English.
+- follow_ups: up to 3 natural next questions about this person's chart, short, in the user's voice.
+"""
+
+
+def chat_reply(dossier_text: str, message: str, conversation: list[dict], context: str, client=None,
+               correction: str | None = None) -> tuple[ChatReply | None, tuple[str, dict], str | None]:
+    """One conversational reply on the flow model. Returns (parsed, (model, usage), stop_reason)."""
+    messages: list[dict] = []
+    for t in conversation[-6:]:
+        messages += [{"role": "user", "content": t["question"]}, {"role": "assistant", "content": t["reply"]}]
+    messages.append({"role": "user", "content": f"DOSSIER\n{dossier_text}\n\nUSER CONTEXT: {context or 'none'}\n\n"
+                                                f"The user's message: {message}"})
+    if correction:
+        messages.append({"role": "user", "content": "Your previous reply failed the check: " + correction +
+                                                      " Write the reply again following the rules."})
+    model = flow_model()
+    parsed, msg = _call(CHAT_SYSTEM, messages, ChatReply, flow_effort(), flow_max_tokens(), client, model=model)
+    if parsed is not None:
+        parsed.follow_ups = [f.strip() for f in parsed.follow_ups if f.strip()][:3]
+    return parsed, (model, usage_of(msg)), getattr(msg, "stop_reason", None)
+
+
+def check_chat(rep: ChatReply, analyses: list[dict]) -> list[str]:
+    """Problems with a chat reply, empty when it passes."""
+    ids: set[str] = set()
+    for a in analyses:
+        ids |= {e["id"] for e in a["evidence"]} | {f"W{i + 1}" for i in range(len(a["timing_windows"]))}
+    problems = []
+    if not rep.reply.strip():
+        problems.append("the reply is empty")
+    bad = [i for i in rep.evidence if i not in ids]
+    if bad:
+        problems.append(f"unknown evidence ids {bad}")
+    if len(analyses) == 1 and rep.lean != "not_yes_no":
+        computed = analyses[0]["consensus"]["label"]
+        near = {v for v in VERDICTS if abs(VERDICTS.index(v) - VERDICTS.index(computed)) <= 1}
+        if not LEAN_FITS[rep.lean] & near:
+            problems.append(f"lean '{rep.lean}' contradicts the computed consensus '{computed}'")
+    if ID_IN_TEXT.search(rep.reply) and any(m in ids for m in ID_IN_TEXT.findall(rep.reply)):
+        problems.append("evidence ids appear in the reply text; keep them only in the evidence list")
+    return problems
 
 
 # --- checking ----------------------------------------------------------------------------
