@@ -202,8 +202,20 @@ export interface Person {
   email: string; name?: string | null; charts: number; alerts_on?: number; level: Level; comp: boolean; admin: boolean;
   premium_until?: string | null; basic?: boolean; first_seen?: string | null; last_seen?: string | null; logins?: number | null;
   state?: "admin" | "comp" | "pro" | "pro_ended" | "plus" | "free"; comp_until?: string | null; comp_reason?: string | null;
-  payments?: number; last_payment?: { id: string; plan: string; amount: number; via: string; at: string } | null;
+  payments?: number;
+  last_payment?: { id: string; plan: string; amount: number; via: string; at: string; refunded?: boolean; amount_refunded?: number | null } | null;
 }
+
+/** One Razorpay payment in the admin's payment check (amounts in paise). */
+export interface PaymentRow {
+  payment_id: string; order_id?: string | null; amount: number; status: string; method?: string | null; created_at?: string | null;
+  email?: string | null; plan?: string | null; why?: string; reason?: string | null; amount_refunded?: number; applied?: boolean;
+}
+export interface PaymentCheck {
+  at: string; by: string; days: number; checked: number; ok: number; failed_count: number;
+  applied_now: PaymentRow[]; not_applied: PaymentRow[]; refunded: PaymentRow[]; failed: PaymentRow[]; uncaptured: PaymentRow[];
+}
+type PaymentCheckView = { last: PaymentCheck | null; configured: boolean; days: number };
 
 export const admin = {
   overview: () => request<any>("GET", "/api/admin/overview"),
@@ -218,6 +230,9 @@ export const admin = {
   access: () => request<{ people: Person[] }>("GET", "/api/admin/access"),
   setAccess: (emails: string[], free: boolean, days?: number | null, reason?: string) =>
     post<{ changed: number }>("/api/admin/access", { emails, free, ...(days ? { days } : {}), ...(reason ? { reason } : {}) }),
+  /** Our payment records checked against Razorpay: the last check, or a new one. */
+  payments: () => request<PaymentCheckView>("GET", "/api/pay/reconcile"),
+  checkPayments: () => post<PaymentCheckView>("/api/pay/reconcile", {}),
   /** Read-only preview of someone's saved chart with all readings (audited on the server). */
   chart: (id: string) => request<Blueprint & { chart: ChartSummary; owner: string; read_only: boolean }>("GET", `/api/admin/charts/${id}`),
 };

@@ -1069,3 +1069,8 @@ button.sav-col:hover { transform: translateY(-3px); box-shadow: none; }
 .access-terms { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 6px 0 10px; }
 .access-terms label { display: flex; gap: 8px; align-items: center; font-size: 14px; }
 .access-terms .search { flex: 1; min-width: 200px; }
+
+/* admin payment check (AP-01) */
+.pay-rows { margin-top: 14px; }
+.pay-rows h4 { margin: 0 0 6px; font-size: 0.95rem; }
+.warn-text { color: #ffb86b; }

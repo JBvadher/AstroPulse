@@ -108,3 +108,15 @@ CI runs the first four on every pull request and on `main` (`.github/workflows/c
   `cfn-lint`: no errors.
 - Rule for future changes: when a handler starts touching another table or index, add a row to `REQUIRED` in that
   test and the permission to `template.yaml`.
+
+## Q-010 · 2026-12-14 · Payment check against Razorpay (AP-01, AP-15)
+- Branch `feat/payment-reconcile` (PR #23). `python -m pytest` → **199 passed**; `cfn-lint template.yaml` → no errors;
+  frontend build OK.
+- `test_payment_check_against_razorpay` (Razorpay mocked, synthetic people): reads both pages of payments (106);
+  applies the missed captured payment once, with the webhook's rules; an order not paid in full grants nothing; records
+  the refund without changing access; lists the failed and the uncaptured payment; a second check applies nothing again
+  and logs one refund; non-admins get 403; the nightly event runs the same check and skips when payments aren't set up.
+- Browser check (mocked API, desktop and Pixel 7): Admin → Payments shows "Not checked yet", then after "Check now"
+  the sections Applied now, Paid but not applied, Refunded and Failed; no horizontal overflow; against the deployed
+  backend it says the server update is needed.
+- Not yet run against the live Razorpay account (needs the backend deploy).

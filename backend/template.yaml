@@ -418,6 +418,19 @@ Resources:
         Webhook:
           Type: HttpApi
           Properties: { ApiId: !Ref HttpApi, Path: /api/pay/webhook, Method: POST }
+        ReconcileLast:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/pay/reconcile, Method: GET }
+        ReconcileNow:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/pay/reconcile, Method: POST }
+        DailyReconcile:  # checks our payment records against Razorpay and applies any payment a missed webhook left out
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: cron(30 21 * * ? *)   # 21:30 UTC = 03:00 IST
+            ScheduleExpressionTimezone: UTC
+            Input: '{"reconcile": true}'
+            RetryPolicy: { MaximumRetryAttempts: 1 }
         PushKey:
           Type: HttpApi
           Properties: { ApiId: !Ref HttpApi, Path: /api/push/key, Method: GET }

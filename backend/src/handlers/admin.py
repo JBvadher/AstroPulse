@@ -95,7 +95,7 @@ def _billing_records() -> tuple[dict[str, dict], dict[str, list[dict]]]:
             elif i.get("email"):
                 pays_by.setdefault(str(i["email"]).lower(), []).append(
                     {"id": i["pk"][len("payment#"):], "plan": i.get("plan"), "amount": i.get("amount"), "via": i.get("via"),
-                     "at": i.get("at")})
+                     "at": i.get("at"), "refunded": bool(i.get("refunded_at")), "amount_refunded": i.get("amount_refunded")})
         if "LastEvaluatedKey" not in page:
             return plans_by, pays_by
         kw["ExclusiveStartKey"] = page["LastEvaluatedKey"]

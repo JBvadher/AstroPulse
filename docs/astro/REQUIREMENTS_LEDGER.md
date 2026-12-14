@@ -72,7 +72,7 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
 
 ### AP-01 — Subscriber reconciliation
 - Severity: P0 · Phase: 1 · Feedback: 1, 28
-- Status: IN_PROGRESS (2026-12-14, PR #20)
+- Status: IN_PROGRESS (2026-12-14, PRs #20, #23)
 - Root cause (verified in code): the admin list was a scan of saved charts, so someone who paid without saving a chart
   appeared nowhere the admin looked. Payment and plan records were correct; they just weren't shown.
 - Checklist:
@@ -85,11 +85,17 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
         Evidence: `test_checkout_verify_and_webhook` (existing).
   - [x] Server reads every page of DynamoDB results for these lists (scan and query pagination in `admin.py`). Code only;
         not load-tested.
-  - [ ] States not shown yet: pending (order created, not paid), failed, refunded. "Cancelled at period end" does not
-        apply because nothing renews (see AP-15).
-  - [ ] Reconciliation with Razorpay: list payments from the Razorpay API, compare with applied `payment#` records, show
-        "last sync" and any payment that was taken but not applied. Fix historical discrepancies without charging again.
-  - [ ] Tests for a delayed or out-of-order webhook, a failed payment and a refund.
+  - [x] Reconciliation with Razorpay (PR #23): Admin → Payments lists Razorpay payments of the last 35 days against the
+        applied records, with the last check time; runs nightly at 03:00 IST and on demand. A captured payment that was
+        never applied (for example a lost webhook) is applied with the webhook's rules (order paid in full, email and plan
+        in the order notes), so nobody is charged again or gets unpaid access. Evidence: `test_payment_check_against_razorpay`
+        (QUALITY_EVAL Q-010).
+  - [x] Failed, refunded and paid-but-uncaptured payments are shown; a refund is recorded on the payment and tagged in
+        the people list, without changing access automatically (DECISIONS D-015). Evidence: same test, Q-010.
+  - [x] A second check applies nothing twice. Evidence: same test.
+  - [ ] Pending checkouts (order created, never paid) are not listed; they are abandoned checkouts, not payments.
+        "Cancelled at period end" does not apply because nothing renews (see AP-15).
+  - [ ] Test for an out-of-order webhook (the grant is idempotent per payment id, but there is no dedicated test).
   - [ ] Confirm the Razorpay account captures payments automatically. Access is granted only when the order is `paid`;
         an authorized but uncaptured payment is never applied and Razorpay refunds it after the capture timeout.
   - [ ] Entitlements are keyed by the verified, normalized login email (an email change moves the plan, see
@@ -97,10 +103,12 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
         to add an account ID (DECISIONS D-011).
   - [ ] Production check after the backend deploy: the reported member appears in Admin with the right plan.
 - Dependencies: backend deploy; Razorpay API access for reconciliation (existing key, no new cost).
-- Next step: reconciliation job and admin "last sync", with tests for failure, refund and out-of-order events.
+- Next step: after the backend deploy, run Admin → Payments → Check now and confirm the result with the owner.
 - History:
   - 2026-12-14 REPORTED → IN_PROGRESS · PR #20 · evidence: tests above, 196 backend tests pass · limitations: backend not
     deployed; reconciliation, failure and refund states not done.
+  - 2026-12-14 IN_PROGRESS (unchanged) · PR #23 · reconciliation, refunds, failures, last check · evidence: Q-010 ·
+    limitations: not deployed; not run against the live Razorpay account yet.
 
 ### AP-02 — Complimentary access
 - Severity: P0 · Phase: 1 · Feedback: 2
@@ -277,21 +285,24 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
 
 ### AP-15 — Subscription lifecycle self-service
 - Severity: P0/P1 · Phase: 1 · Feedback: 20
-- Status: IN_PROGRESS (2026-12-14, PR #20)
+- Status: IN_PROGRESS (2026-12-14, PRs #20, #23)
 - Findings (verified in code): payments are Razorpay one-time orders. Pro (₹151) is a 30-day pass that stacks and never
   renews by itself, so there is nothing to cancel; Plus (₹51) is one-time and permanent. A reminder email goes 3 days
   before Pro ends (`test_pro_renewal_reminder`).
 - Checklist:
   - [x] My account shows the plan, the end date, that nothing renews or needs cancelling, and "Add another month".
   - [x] Plans page and welcome say the same.
-  - [ ] Payment recovery: the failure message says "No money was taken", which may not hold when a bank debits a failed
-        payment; replace it with accurate wording and a way to report a payment id.
+  - [x] Payment recovery (PR #23): a failed attempt no longer closes the purchase, so the buyer can retry in the same
+        Razorpay window; if they close it after a failure, the message gives Razorpay's reason and says that money taken
+        anyway is returned automatically, usually within a few working days (it used to say "No money was taken").
+  - [ ] A way to report a payment id to support (needs a contact page, below).
   - [ ] Policy pages: the site has no terms, privacy, refund or contact pages. Razorpay's website details list asks for
         About, Contact, Pricing, Terms, Privacy and Refund policy links. Owner to provide or approve the text.
   - [ ] Any move to automatic renewal changes the subscription terms and needs the owner's approval (DECISIONS D-008).
 - Next step: accurate failure copy and the policy pages (text approved by the owner).
 - History:
   - 2026-12-14 REPORTED → IN_PROGRESS · PR #20 · evidence: account page copy, Q-004 · limitations: policy pages and payment recovery missing.
+  - 2026-12-14 IN_PROGRESS (unchanged) · PR #23 · accurate failure wording and retry · evidence: code review, build · limitations: policy pages missing.
 
 ### AP-16 — Career interpretation correctness
 - Severity: P1 · Phase: 2 (audit), 4 (deeper) · Feedback: 21

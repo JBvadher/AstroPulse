@@ -18,8 +18,10 @@ CRUD = READ | {"PutItem", "UpdateItem", "DeleteItem", "BatchWriteItem", "Conditi
 # function -> (table, index or None, action) that its code needs
 REQUIRED = {
     # plans.grant -> switch_alerts_on: find the payer's charts by email and switch them on
+    # ... and the payment check against Razorpay reads and marks payment records and stores its summary
     "PaymentsFunction": {("UsersTable", "EmailIndex", "Query"), ("UsersTable", None, "UpdateItem"),
-                         ("AlertsTable", None, "PutItem"), ("AlertsTable", None, "UpdateItem")},
+                         ("AlertsTable", None, "GetItem"), ("AlertsTable", None, "PutItem"), ("AlertsTable", None, "UpdateItem"),
+                         ("LogsTable", None, "PutItem")},
     # people list, chart preview, free access -> switch_alerts_on
     "AdminFunction": {("UsersTable", None, "Scan"), ("UsersTable", None, "GetItem"), ("UsersTable", "EmailIndex", "Query"),
                       ("UsersTable", None, "UpdateItem"), ("AlertsTable", None, "Scan"), ("AlertsTable", None, "UpdateItem")},
