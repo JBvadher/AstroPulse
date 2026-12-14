@@ -61,7 +61,8 @@ export function Plans({ title = "Go deeper with your chart", compact = false }: 
       </div>
       {msg && <div className="notice">{msg}</div>}
       <button className="link compare-link" onClick={openPlans}>Compare every feature →</button>
-      <p className="muted plan-fine">Secure payment by Razorpay: UPI, cards, net banking and wallets. Pro is a 30-day pass, with no automatic renewal.</p>
+      <p className="muted plan-fine">Secure payment by Razorpay: UPI, cards, net banking and wallets. Pro is a 30-day pass, with no automatic renewal.
+        Paying switches on email alerts for your saved charts, except any you switched off; every alert email has a one-click stop.</p>
     </div>
   );
 }
