@@ -64,12 +64,14 @@ export default function App() {
       </nav>
       {!API_URL && <div className="notice warn">This build has no VITE_API_URL configured, so charts cannot be computed yet.</div>}
       {route === "/login" && <Login />}
-      {route === "/account" && (session ? <Account /> : <Login next="/account" />)}
-      {route === "/admin" && (session ? (session.is_admin ? <Admin /> : <div className="notice warn">This page is for admins only.</div>) : <Login next="/admin" />)}
+      {/* Pages that hold an account's data start afresh for each account (keyed by it, with a different prefix for each
+          sibling), so a tab never keeps showing the previous person's details when someone else logs in in another tab. */}
+      {route === "/account" && (session ? <Account key={`account:${session.email}`} /> : <Login next="/account" />)}
+      {route === "/admin" && (session ? (session.is_admin ? <Admin key={`admin:${session.email}`} /> : <div className="notice warn">This page is for admins only.</div>) : <Login next="/admin" />)}
       {route === "/plans" && <PlansPage />}
       {/* Home stays mounted behind the plans page so an open chart is still there when you come back. */}
       {!isPrivate && <div hidden={route === "/plans"}><Home signedIn={session?.email ?? null} formOpen={formOpen} setFormOpen={setFormOpen} cta={cta} /></div>}
-      <Welcome />
+      <Welcome key={`welcome:${session?.email ?? ""}`} />
     </main>
     </>
   );
@@ -102,7 +104,9 @@ function Home({ signedIn, formOpen, setFormOpen, cta }: { signedIn: string | nul
    * `who` is the account that asked for it: an answer that arrives after a logout or a switch of account is dropped,
    * so one person's chart can never appear in the next person's session. */
   function show(r: Blueprint, s: Source, who: string | null, opts: { scroll?: boolean; note?: string | null } = {}) {
-    if (who !== account.current) return;
+    // The live session is checked too: this page may have been left (logout happens on My account) while the answer
+    // was on its way, and then this copy of the page never heard about the change.
+    if (who !== account.current || who !== (getSession()?.email ?? null)) return;
     setData(r); setSource(s); setNotice(opts.note ?? null); setFormOpen(false);
     cacheChart(who, s, r);
     if (opts.scroll !== false) scrollToResults();
@@ -280,7 +284,7 @@ function Home({ signedIn, formOpen, setFormOpen, cta }: { signedIn: string | nul
       )}
       {notice && data && <div className="notice">{notice}</div>}
       {data && source && (
-        <Results data={data} greet readOnly={source.kind === "preview" && !!source.label}
+        <Results key={`results:${signedIn ?? ""}`} data={data} greet readOnly={source.kind === "preview" && !!source.label}
           chartId={source.kind === "saved" ? source.chart.user_id : undefined} actions={
           <AlertsCard source={source} saved={saved} onOpen={(c) => openSaved(c)}
             onSaved={(c) => {

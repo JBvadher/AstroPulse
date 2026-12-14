@@ -12,12 +12,15 @@ export function usePlan(): Plan | null {
   const session = useSession();
   const [plan, setPlan] = useState<Plan | null>(null);
   useEffect(() => {
-    if (!session) { setPlan(null); return; }
+    setPlan(null); // the previous account's plan is never shown, even for a moment, to whoever signs in next
+    if (!session) return;
     if (session.is_admin) { setPlan(ADMIN_PLAN); return; } // admins always have everything
-    const load = () => getPlan().then(setPlan).catch(() => setPlan({ level: "free", basic: false, premium_until: null }));
+    let live = true; // an answer that arrives after the account changed belongs to the previous account: drop it
+    const load = () => getPlan().then((p) => { if (live) setPlan(p); })
+      .catch(() => { if (live) setPlan({ level: "free", basic: false, premium_until: null }); });
     load();
     window.addEventListener("astropulse-plan", load);
-    return () => window.removeEventListener("astropulse-plan", load);
+    return () => { live = false; window.removeEventListener("astropulse-plan", load); };
   }, [session?.email, session?.is_admin]); // eslint-disable-line react-hooks/exhaustive-deps
   return session?.is_admin ? ADMIN_PLAN : plan;
 }

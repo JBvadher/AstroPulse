@@ -2,10 +2,22 @@ import { useState } from "react";
 import { setSession, startLogin, verifyLogin } from "../lib/api";
 import { go } from "../lib/hooks";
 
-const LAST_EMAIL = "astropulse.lastEmail";
+// The email typed here is kept only in this tab and only while its code is valid (so a reload or a trip to the mail app
+// doesn't lose it), and it is dropped once the login succeeds: a shared device never offers one person's email to the
+// next. It used to be kept for the whole device, for good.
+const PENDING = "astropulse.loginEmail";
+const PENDING_MS = 15 * 60 * 1000; // codes expire after 10 minutes
+try { localStorage.removeItem("astropulse.lastEmail"); } catch { /* private mode */ }
+function pendingEmail(): string {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(PENDING) ?? "null");
+    return v && typeof v.email === "string" && Date.now() - v.at < PENDING_MS ? v.email : "";
+  } catch { return ""; }
+}
+const forgetPending = () => { try { sessionStorage.removeItem(PENDING); } catch { /* private mode */ } };
 
 export function Login({ next = "/account", onDone, intro }: { next?: string; onDone?: () => void; intro?: string }) {
-  const [email, setEmail] = useState(() => localStorage.getItem(LAST_EMAIL) ?? "");
+  const [email, setEmail] = useState(pendingEmail);
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [step, setStep] = useState<"email" | "code" | "password">("email");
@@ -18,7 +30,7 @@ export function Login({ next = "/account", onDone, intro }: { next?: string; onD
     setBusy(true); setErr(null);
     try {
       const r = await startLogin(email.trim());
-      localStorage.setItem(LAST_EMAIL, email.trim().toLowerCase());
+      try { sessionStorage.setItem(PENDING, JSON.stringify({ email: email.trim().toLowerCase(), at: Date.now() })); } catch { /* private mode */ }
       if (r.password) { setMsg(r.message); setStep("password"); return; }
       setMsg(r.message + " Check Spam if it isn't there in a minute."); setStep("code");
     } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
@@ -29,6 +41,7 @@ export function Login({ next = "/account", onDone, intro }: { next?: string; onD
     setBusy(true); setErr(null);
     try {
       const s = step === "password" ? await verifyLogin(email.trim(), "", password) : await verifyLogin(email.trim(), code.trim());
+      forgetPending();
       setSession(s);
       if (onDone) onDone(); else go(s.is_admin && next === "/admin" ? "/admin" : next);
     } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }

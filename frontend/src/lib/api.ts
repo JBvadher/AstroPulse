@@ -76,10 +76,15 @@ export interface Session { token: string; email: string; is_admin: boolean }
 export function getSession(): Session | null {
   try { return JSON.parse(localStorage.getItem(TOKEN_KEY) ?? "null"); } catch { return null; }
 }
+/** Sign in, out or over. Whoever was signed in before keeps nothing on this device once the session passes to someone
+ * else, ends or expires (another tab may have logged in over it). */
 export function setSession(s: Session | null) {
+  const prev = getSession();
+  if (prev && prev.email.toLowerCase() !== s?.email.toLowerCase()) forgetAccount(prev.email);
   if (s) localStorage.setItem(TOKEN_KEY, JSON.stringify(s)); else localStorage.removeItem(TOKEN_KEY);
   window.dispatchEvent(new Event("astropulse-session"));
 }
+const isSignedIn = (email: string) => getSession()?.email.toLowerCase() === email.toLowerCase();
 
 export class ApiError extends Error { constructor(msg: string, public status: number, public data: any = {}) { super(msg); } }
 
@@ -91,7 +96,8 @@ export async function request<T>(method: string, path: string, body?: unknown): 
   if (s) headers["authorization"] = `Bearer ${s.token}`;
   const r = await fetch(`${API_URL}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const data = await r.json().catch(() => ({}));
-  if (r.status === 401 && s) setSession(null);
+  // A late 401 for an earlier login (logged out or replaced meanwhile, perhaps in another tab) must not end the current one.
+  if (r.status === 401 && s && getSession()?.token === s.token) setSession(null);
   if (!r.ok) throw new ApiError(data.error ?? `Request failed (${r.status})`, r.status, data);
   return data as T;
 }
@@ -159,7 +165,7 @@ const birthKey = (email: string) => `astropulse.lastBirth:${email.toLowerCase()}
 const chartKey = (email: string) => `astropulse.chart:${email.toLowerCase()}`;
 
 export function rememberBirth(email: string | null | undefined, b: BirthInput) {
-  if (!email) return;
+  if (!email || !isSignedIn(email)) return; // never keep details for an account that is no longer signed in here
   try { localStorage.setItem(birthKey(email), JSON.stringify({ ...b, email: undefined })); } catch { /* private mode */ }
 }
 export function lastBirth(email: string | null | undefined): BirthInput | null {
@@ -175,7 +181,8 @@ export type ChartSource =
 /** The last chart this account opened, kept so a reload shows it at once (then refreshes it in the background). */
 export interface CachedChart { at: number; source: ChartSource; data: Blueprint }
 export function cacheChart(email: string | null | undefined, source: ChartSource, data: Blueprint) {
-  if (!email || (source.kind === "preview" && source.label)) return; // an admin looking at someone else's chart isn't cached
+  if (!email || !isSignedIn(email)) return; // a late answer for someone who has since logged out is not kept
+  if (source.kind === "preview" && source.label) return; // an admin looking at someone else's chart isn't cached
   const quiet = { ...data, message: undefined, email_sent: undefined }; // "chart saved" notes are shown once, not on every reload
   try { localStorage.setItem(chartKey(email), JSON.stringify({ at: Date.now(), source, data: quiet })); } catch { /* full or private */ }
 }

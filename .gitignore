@@ -4,3 +4,7 @@ dist/
 .env
 .env.*
 *.tsbuildinfo
+# browser test output (frontend/e2e)
+frontend/e2e/.dist/
+frontend/e2e/.fixtures/
+frontend/e2e/.out/

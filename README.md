@@ -102,12 +102,15 @@ Protections: email validation, a per-IP rate limit (10 registrations an hour, 60
 cd backend
 python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-python -m pytest            # 72 tests
+python -m pytest            # backend tests (API and worker end to end on moto)
 python dev_server.py        # http://localhost:8787
 
 cd ../frontend
 npm install
 VITE_API_URL=http://localhost:8787 npm run dev   # http://localhost:5173
+
+npx playwright install chromium   # once
+npm run e2e                 # browser test: no one's details shown to the next person on a shared device (made-up people)
 ```
 
 ---
