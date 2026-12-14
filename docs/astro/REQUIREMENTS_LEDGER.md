@@ -10,8 +10,10 @@ with its reference, evidence and remaining limitations. Reopen an ID on regressi
 entries cite evidence. It checks this document's completeness, not whether the product is correct.
 
 **Deployment note (2026-12-14):** the frontend deploys to GitHub Pages on merge. The backend is deployed by the product
-owner with `sam deploy`; its last deploy was on 2026-12-12, before PRs #16 to #20. Backend parts of the items below are
-therefore not live until the next deploy.
+owner with `sam deploy`; its last deploy was on 2026-12-12 and included PRs up to #18. Checked on 2026-12-14 at
+19:51 UTC: the live API sends the `X-Content-Type-Options: nosniff` header that PR #17 added, and
+`GET /api/pay/reconcile` (PR #23) returns 404. PR #19 changed only the frontend. Backend parts of PRs #20, #22 and #23
+are therefore not live until the next deploy.
 
 **Owner of every ID:** Claude sessions build and test; the product owner approves scope, cost and policy, deploys the
 backend and does real-device checks.
@@ -356,8 +358,9 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
 ### AP-20 — Ask Astro Pulse knowledge-first AI
 - Severity: P1 · Phase: 4 (research can start now) · Feedback: initial chat request
 - Status: BLOCKED (2026-12-14)
-- Findings: today's chat sends engine-computed chart facts to Claude through Amazon Bedrock (merged in PR #16, not yet
-  deployed). The Bedrock account returned 403 for Claude Opus 5.5 on 2026-12-12 (likely a zero quota for new accounts).
+- Findings: today's chat sends engine-computed chart facts to Claude through Amazon Bedrock (PR #16, live since the
+  owner's 2026-12-12 deploy). The Bedrock account returned 403 for Claude Opus 5.5 on 2026-12-12 (likely a zero quota
+  for new accounts); while that holds, every live answer falls back to the engine-only reading.
   No answer quality has been measured with a real model. The owner's quality reference is identifiable as Claude Fable
   5.2, which is in the Bedrock catalogue, so it can be benchmarked once access works.
 - Blockers: Bedrock model access (owner to run the access check from 2026-12-12), and owner approval of a benchmark

@@ -9,11 +9,13 @@ before trusting it.
   check against Razorpay, account isolation browser suite with its fixes).
 - Other branches: `wip/flow-chat` holds an unfinished experiment (Claude Haiku 5.5 for chat conversation). Do not merge
   it before the AP-20 benchmark (DECISIONS D-003, D-010). `fix/accounts-p0` was merged as PR #20.
-- Backend last deployed by the owner on 2026-12-12, before PRs #16 to #20. Until the next `sam deploy`, the live API
-  lacks: Bedrock chat (PR #16), server-side life readings changes (PRs #17, #18), the numerology and Ashtakavarga
-  changes that need the server (PR #19), and the account fixes (PR #20: people list, free-access end dates, saving
-  rules, alerts on after paying, admin preview route) and PR #22 (permissions the payments and admin functions need to
-  switch alerts on). The frontend is deployed by GitHub Pages and falls back safely.
+- Backend: the owner's last deploy (2026-12-12) included PRs up to #18. Checked on 2026-12-14 at 19:51 UTC: the live
+  API sends the `X-Content-Type-Options: nosniff` header added in PR #17, and `GET /api/pay/reconcile` (PR #23) returns
+  404; PR #19 changed only the frontend. Until the next `sam deploy`, the live API lacks the account fixes (PR #20:
+  people list, free-access end dates, saving rules, alerts on after paying, admin preview route), PR #22 (permissions
+  the payments and admin functions need to switch alerts on) and PR #23 (payment check against Razorpay). The Bedrock
+  chat (PR #16) is live; while the 403 from 2026-12-12 holds, its answers fall back to the engine-only reading. The
+  frontend is deployed by GitHub Pages and falls back safely.
 
 ## Done this session
 
