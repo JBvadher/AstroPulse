@@ -1,0 +1,110 @@
+# Astro Pulse quality and evaluation log
+
+Calculation fixtures, model evaluations, mobile tests, cost and regression evidence (directive sections 4.4, 6 and 9).
+Every entry records the commit, environment, exact commands and actual results. Skipped tests are not passes. Lab
+results are labelled as lab proxies; they are not field data.
+
+Last updated: 2026-12-14.
+
+## Standing checks
+
+| Check | Command | Covers |
+|---|---|---|
+| Backend tests | `cd backend && python -m pytest` | Engine reference values (ayanamsa, ingresses, stations, eclipses, reference charts, Ashtakavarga invariants), transit scanner, question engine, life readings, API, auth, payments, admin, alerts (moto-mocked AWS), and a static check of each function's AWS permissions (moto does not enforce IAM) |
+| Template lint | `cd backend && cfn-lint template.yaml` | SAM / CloudFormation template |
+| Frontend build | `cd frontend && npm ci && npm run build` | TypeScript type check and production build |
+| Ledger completeness | `python scripts/check_ledger.py` | Every AP ID present with a valid status; VERIFIED and RELEASED entries cite evidence |
+| Question engine | `cd backend && python scripts/eval_engine.py` | 516 scenarios (12 synthetic charts × 43 questions): routing, pillars, evidence, timing windows, determinism, speed |
+
+CI runs the first four on every pull request and on `main` (`.github/workflows/ci.yml`).
+
+---
+
+## Q-001 · 2026-12-14 · Regression suite on `main` after PR #20
+- Commit: `4c5a37d` (merge of PR #20). Environment: Linux, Python 3.12, Node 22.
+- `python -m pytest` → **196 passed** in 27.8 s (13 new tests in `tests/test_api_and_worker.py` for AP-01, 02, 03, 07, 14).
+- `cfn-lint template.yaml` → no errors.
+- `npm run build` → built.
+- `python scripts/eval_engine.py` → 516 scenarios, routing fallback 43/43, timing windows found 419/456, analysis time
+  median 3 ms, **0 problems**.
+- CI on the PR head (`aae89c4`): backend success, frontend success.
+
+## Q-002 · 2026-12-14 · Layout stability, lab proxy (AP-06)
+- Builds: before = `main` at `a46a85d`; after = PR #20 branch. Both built with a mocked API.
+- Environment: Playwright with the bundled Chromium; device emulation iPhone 12 Mini and Pixel 7;
+  `overflow-anchor: none` so the browser could not hide shifts; a reading paragraph watched for 20 s while the page
+  idled with its animations running.
+- Result: before and after, on both devices, the text moved **0 times** (range 0 px) and the layout-shift score
+  (CLS) was **0.000**.
+- Meaning: the reported moving text was **not reproduced** in this lab proxy. The fixes for it are precautions. It needs
+  a check on the owner's phone and, later, field data (directive target CLS ≤ 0.1 at p75).
+
+## Q-003 · 2026-12-14 · Birth form overlap (AP-06)
+- Same builds and environment as Q-002, plus a 1366 × 768 desktop. Signed-in free user with no chart; the birth form
+  opened; the page scrolled so the footer was in view; every 12 px inside the form, `document.elementFromPoint` checked
+  whether something outside the form was painted on top.
+- Before: iPhone 12 Mini **448 of 1,400** points covered by footer links; Pixel 7 **279 of 1,922**; desktop 0
+  (footer not in view).
+- After: iPhone 12 Mini **0 of 1,400** with the footer in view; desktop 0 of 2,538 with the footer in view; Pixel 7
+  0 of 2,077, but the footer was not in view at the measured position, so that device is not conclusive.
+- The before screenshot reproduces the owner's report (footer links drawn across the form).
+
+## Q-004 · 2026-12-14 · Account and navigation flows in a browser (AP-03, 04, 07, 08, 13, 14, 15)
+- Build: PR #20 branch with a stateful mocked API (no real data; synthetic people such as "Asha Test" and
+  `member@example.com`). Pixel 7 emulation and a 1366 × 900 desktop. The scripts live outside the repository for now.
+- New paying member, phone:
+  - first visit shows the welcome once, with the real alert status ("switch on as soon as you open it", since no chart
+    is saved yet); not shown again after reload;
+  - the form is empty, not the previous person's details (a device-wide key from the old build was seeded on purpose);
+  - the form opens as a child of `<body>`; the save box is ticked by default;
+  - Reveal calls `POST /api/register-chart` then `GET /api/me`; 1 chart saved; alerts switch on;
+  - switching tabs from the bottom of a long tab: scroll 8,635 → 1,580; the tab bar sits at 70–130 px and the new
+    tab's content starts at 141 px (11 px below the bar); focus is on the tab panel;
+  - reload shows the chart with **no compute call** (only `/api/me` and `/api/me/plan`); the main button makes no API
+    call and scrolls to the chart;
+  - My account shows "Saved charts (1)", no "Use in form", the Pro note and "Add another month";
+  - after logout no account data remains on the device, only an anonymous "welcome seen" flag (a hash, no email).
+- Owner account on the same browser afterwards: their own chart opens straight away; the form shows their own name;
+  the save box is unticked because they already have a chart; with the form open, no footer link covers it.
+- Admin: Subscribers shows "2 people · 1 paying" including the member who has no admin-visible chart before; "Open chart
+  and readings" goes to the home page with the banner "Admin preview of …'s chart · read-only", no Ask tab, data from
+  `GET /api/admin/charts/{id}`, and "Back to admin" returns to `#/admin`.
+- Limits: mocked API; headless browser with push blocked; not real devices.
+
+## Q-005 · Calculation reference fixtures (AP-16, directive 4.2)
+- Existing and passing in Q-001: Lahiri ayanamsa at J2000; 2025 Saturn, Jupiter and node ingress dates; Mercury,
+  Venus, Jupiter and Saturn stations; 2024–2026 eclipses; lunations; reference charts of two public figures; Ashtakavarga
+  totals over 200 random charts (SAV = 337); navamsa, dasamsa and nakshatra boundaries; Vimshottari balance; DST
+  ambiguity.
+- Gaps: the reference charts lack a cited source and reliability rating (KNOWLEDGE_REGISTRY G-4); tolerances are in the
+  tests but not documented here; no independent second calculator has been compared yet.
+
+## Q-006 · Model evaluation (AP-20)
+- None run. No real-model answers have been measured: the Bedrock account returned 403 on 2026-12-12 and no other
+  approved credentials exist.
+- Plan, before choosing any model: a blinded set of beginner and expert questions, ambiguous inputs, conflicting
+  traditions, chart facts, career, relationships, numerology, transit windows, adversarial prompts and missing evidence.
+  Score factual grounding (every placement checked against chart facts), citation accuracy, usefulness, clarity,
+  latency and cost. Acceptance thresholds are agreed with the owner before the first run. Reference: Claude Fable 5.2.
+  Candidates: Claude Sonnet 5.5, Claude Haiku 5.5, open-weight models after licence and hosting review.
+
+## Q-007 · Cost notes (AP-20, directive 4.4)
+- Recorded 2026-12-12, to re-verify before any decision: Bedrock global Claude Opus 5.5 at $4 / $20 per million input /
+  output tokens; Claude Haiku 5.5 listed at $0.10 / $0.50 in the Bedrock console catalogue.
+- Earlier estimate for the current chat design: about ₹17–28 per standard answer and ₹34–60 per deep answer on Opus;
+  heavy Pro users can cost more than ₹151 a month. To be replaced by measured cost per active subscriber.
+
+## Q-008 · Mobile performance baseline (directive 6)
+- Not measured yet: no LCP or INP figures, lab or field. Q-002 is the only layout-shift figure (lab).
+
+## Q-009 · 2026-12-14 · AWS permissions for switching alerts on (AP-07, AP-02)
+- Found by reading `template.yaml` against PR #20 before the backend deploy: the payments function had no access to the
+  charts table and the admin function had read-only access, so switching alerts on after a payment or free access
+  would fail silently in AWS (the calls are wrapped in `try/except`). moto does not enforce IAM, so the API tests passed.
+- Fix (PR #22): payments may Query `EmailIndex` and UpdateItem the charts table; admin may UpdateItem it. Neither may
+  create or delete charts.
+- New test `backend/tests/test_template_permissions.py`: on the previous template it fails listing exactly the three
+  missing permissions; with the fix it passes. Full suite on the PR #22 branch (`198c538`): **198 passed**;
+  `cfn-lint`: no errors.
+- Rule for future changes: when a handler starts touching another table or index, add a row to `REQUIRED` in that
+  test and the permission to `template.yaml`.
