@@ -5,6 +5,8 @@ POST /api/pay/order {plan}         -> {order_id, amount, currency, key_id}; plan
                                       (deep = one deepest-reasoning chat answer, for Pro members)
 POST /api/pay/verify {razorpay_order_id, razorpay_payment_id, razorpay_signature} -> plan
 POST /api/pay/webhook              -> Razorpay webhook (order.paid / payment.captured), signature checked
+GET  /api/pay/reconcile            -> admin: the last check of our payment records against Razorpay
+POST /api/pay/reconcile            -> admin: check now (also runs daily on a schedule with {"reconcile": true})
 GET  /api/push/key                 -> {public_key}
 POST /api/push/subscribe {subscription}
 POST /api/push/unsubscribe {endpoint}
@@ -21,13 +23,17 @@ import json
 import os
 import urllib.error
 import urllib.request
+from datetime import datetime, timedelta, timezone
 
-from . import auth, common, plans, push
+from . import activity, auth, common, plans, push
 
 KEY_ID = os.environ.get("RAZORPAY_KEY_ID", "")
 KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "")
 WEBHOOK_SECRET = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "")
 RZP = "https://api.razorpay.com/v1"
+RECONCILE_DAYS = int(os.environ.get("RECONCILE_DAYS", "35"))  # a little over one Pro month
+MAX_ORDER_LOOKUPS = 25  # per run, so one check stays well inside the Lambda time limit
+LIST_CAP = 50  # rows kept per list in the stored summary
 
 
 def _rzp(method: str, path: str, body: dict | None = None) -> dict:
@@ -57,7 +63,106 @@ def _apply_order(order: dict, payment_id: str, via: str) -> dict | None:
     return plans.grant(email, plan, payment_id, int(order["amount_paid"]), via)
 
 
+def _rzp_payments(since: datetime, until: datetime) -> list[dict]:
+    """Every Razorpay payment created in the window, newest first (the API pages 100 at a time)."""
+    out: list[dict] = []
+    skip = 0
+    while True:
+        page = _rzp("GET", f"/payments?from={int(since.timestamp())}&to={int(until.timestamp())}&count=100&skip={skip}")
+        items = page.get("items") or []
+        out += items
+        if len(items) < 100 or skip >= 10000:
+            return out
+        skip += 100
+
+
+def _iso(ts) -> str | None:
+    try:
+        return datetime.fromtimestamp(int(ts), tz=timezone.utc).isoformat()
+    except (TypeError, ValueError):
+        return None
+
+
+def reconcile(by: str, days: int = RECONCILE_DAYS) -> dict:
+    """Compare Razorpay's payments with the payments we applied, and fix what is safe to fix.
+
+    * captured and applied: fine;
+    * captured but not applied (for example a missed webhook): applied now with exactly the webhook's rules (the order
+      must be paid in full and carry the buyer's email and plan), so nobody is charged again or gets unpaid access;
+    * refunded: recorded on our payment record and shown to the admin; access is not changed automatically;
+    * failed, or authorized but never captured: listed (Razorpay returns uncaptured money by itself).
+    The summary is stored as the "last check" for the admin panel."""
+    now = common.now_utc()
+    t = common.alerts_table()
+    payments = _rzp_payments(now - timedelta(days=days), now)
+    ok = 0
+    lookups = 0
+    applied_now, not_applied, refunded, failed, uncaptured = [], [], [], [], []
+    for p in payments:
+        pid, oid, status = str(p.get("id", "")), p.get("order_id"), p.get("status")
+        row = {"payment_id": pid, "order_id": oid, "amount": int(p.get("amount") or 0), "status": status,
+               "method": p.get("method"), "created_at": _iso(p.get("created_at"))}
+        if not pid:
+            continue
+        rec = t.get_item(Key={"pk": f"payment#{pid}", "sk": "payment"}).get("Item")
+        if status == "failed":
+            failed.append({**row, "reason": p.get("error_description")})
+            continue
+        if status == "authorized":
+            uncaptured.append(row)
+            continue
+        refund = int(p.get("amount_refunded") or 0)
+        if status == "refunded" or refund > 0:
+            if rec and not rec.get("refunded_at"):
+                t.update_item(Key={"pk": f"payment#{pid}", "sk": "payment"},
+                              UpdateExpression="SET refunded_at = :n, amount_refunded = :a",
+                              ExpressionAttributeValues={":n": now.isoformat(), ":a": refund})
+                activity.audit("payment_refunded", rec.get("email"), None, None, payment_id=pid, amount_refunded=refund,
+                               plan=rec.get("plan"))
+            refunded.append({**row, "amount_refunded": refund, "applied": bool(rec), "email": (rec or {}).get("email"),
+                             "plan": (rec or {}).get("plan")})
+            continue
+        if status != "captured":
+            continue  # "created": the buyer never finished paying
+        if rec:
+            ok += 1
+            continue
+        if not oid or lookups >= MAX_ORDER_LOOKUPS:
+            not_applied.append({**row, "why": "no order on this payment" if not oid else "not checked yet: run the check again"})
+            continue
+        lookups += 1
+        order = _rzp("GET", f"/orders/{oid}")
+        notes = order.get("notes") or {}
+        if _apply_order(order, pid, "reconcile"):
+            applied_now.append({**row, "email": str(notes.get("email", "")).lower(), "plan": notes.get("plan")})
+        else:
+            not_applied.append({**row, "email": str(notes.get("email", "")).lower() or None, "plan": notes.get("plan"),
+                                "why": "the order isn't marked paid in full, or has no email and plan"})
+    summary = {"at": now.isoformat(), "by": by, "days": days, "checked": len(payments), "ok": ok,
+               "applied_now": applied_now[:LIST_CAP], "not_applied": not_applied[:LIST_CAP],
+               "refunded": refunded[:LIST_CAP], "failed": failed[:LIST_CAP], "failed_count": len(failed),
+               "uncaptured": uncaptured[:LIST_CAP]}
+    t.put_item(Item={"pk": "reconcile", "sk": "last", **json.loads(json.dumps(summary), parse_int=int)})
+    activity.audit("payments_checked", by if "@" in by else None, None, None, checked=len(payments), ok=ok,
+                   applied_now=len(applied_now), not_applied=len(not_applied), refunded=len(refunded), failed=len(failed),
+                   uncaptured=len(uncaptured))
+    return summary
+
+
+def last_reconcile() -> dict | None:
+    item = common.alerts_table().get_item(Key={"pk": "reconcile", "sk": "last"}).get("Item")
+    if not item:
+        return None
+    item = {k: v for k, v in item.items() if k not in ("pk", "sk")}
+    return json.loads(json.dumps(item, default=common.json_default))
+
+
 def handler(event, _context):
+    if event.get("reconcile") is True:  # the daily schedule
+        if not (KEY_ID and KEY_SECRET):
+            return {"skipped": "payments are not configured"}
+        s = reconcile("schedule")
+        return {k: (len(v) if isinstance(v, list) else v) for k, v in s.items()}
     method = event.get("requestContext", {}).get("http", {}).get("method", "GET").upper()
     path = event.get("rawPath", "").rstrip("/")
     try:
@@ -74,6 +179,19 @@ def handler(event, _context):
 
         if path == "/api/me/plan":
             return common.response(200, _plan_view(email))
+
+        if path == "/api/pay/reconcile":
+            if not auth.is_admin(email):
+                return common.response(403, {"error": "Admins only."})
+            if method == "GET":
+                return common.response(200, {"last": last_reconcile(), "configured": bool(KEY_ID and KEY_SECRET),
+                                             "days": RECONCILE_DAYS})
+            if not (KEY_ID and KEY_SECRET):
+                return common.response(503, {"error": "Payments are not switched on, so there is nothing to check."})
+            if common.rate_limited(f"reconcile#{email}", 12):
+                return common.response(429, {"error": "Checked many times this hour. Please wait a little."})
+            return common.response(200, {"last": json.loads(json.dumps(reconcile(email), default=common.json_default)),
+                                         "configured": True, "days": RECONCILE_DAYS})
 
         if path == "/api/pay/order" and method == "POST":
             plan = data.get("plan")

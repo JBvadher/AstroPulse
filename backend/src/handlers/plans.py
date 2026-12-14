@@ -23,7 +23,7 @@ LEVELS = {"free": 0, "basic": 1, "premium": 2}
 
 
 def _key(email: str) -> dict:
-    return {"pk": f"plan#{email.lower()}", "sk": "plan"}
+    return {"pk": f"plan#{email.strip().lower()}", "sk": "plan"}
 
 
 def get_plan(email: str | None) -> dict:

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Person, admin, chartToInput } from "../lib/api";
+import { PaymentCheck, PaymentRow, Person, admin, chartToInput } from "../lib/api";
 import { openOnHome } from "../lib/hooks";
 
-type Tab = "overview" | "subscribers" | "access" | "emails" | "audit" | "runs" | "chats";
+type Tab = "overview" | "subscribers" | "payments" | "access" | "emails" | "audit" | "runs" | "chats";
 const dt = (iso?: string) => (iso ? new Date(iso.split("#")[0]).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "–");
 const KIND: Record<string, string> = {
   welcome: "Welcome / blueprint", alert_digest: "Transit alert", code_login: "Login code", code_change: "Email-change code",
@@ -24,9 +24,9 @@ export function Admin() {
       <div className="card toolbar">
         <h2>Admin panel</h2>
         <div className="seg">
-          {(["overview", "subscribers", "access", "emails", "audit", "chats", "runs"] as Tab[]).map((t) => (
+          {(["overview", "subscribers", "payments", "access", "emails", "audit", "chats", "runs"] as Tab[]).map((t) => (
             <button key={t} className={tab === t ? "on" : ""} onClick={() => { setTab(t); setSubId(null); }}>
-              {{ overview: "Overview", subscribers: "Subscribers", access: "Free access", emails: "Email log", audit: "Activity", chats: "Chat costs", runs: "Worker runs" }[t]}
+              {{ overview: "Overview", subscribers: "Subscribers", payments: "Payments", access: "Free access", emails: "Email log", audit: "Activity", chats: "Chat costs", runs: "Worker runs" }[t]}
             </button>
           ))}
         </div>
@@ -35,6 +35,7 @@ export function Admin() {
         <>
           {tab === "overview" && <Overview />}
           {tab === "subscribers" && <Subscribers onOpen={setSubId} />}
+          {tab === "payments" && <Payments />}
           {tab === "access" && <Access />}
           {tab === "emails" && <Emails />}
           {tab === "audit" && <Audit />}
@@ -152,7 +153,8 @@ function People({ people }: { people: Person[] }) {
                   {p.level === "premium" && p.premium_until && !p.comp && !p.admin && <span className="muted"> until {dt(p.premium_until)}</span>}
                   {p.comp && <span className="muted"> {p.comp_until ? `until ${dt(p.comp_until)}` : "no end date"}{p.comp_reason ? ` · ${p.comp_reason}` : ""}</span>}</td>
                 <td data-label="Last payment">{p.last_payment
-                  ? <span title={`Razorpay payment ${p.last_payment.id}, applied by ${p.last_payment.via}`}>{rupees(p.last_payment.amount)} {LEVEL[p.last_payment.plan === "premium" ? "premium" : p.last_payment.plan === "basic" ? "basic" : "free"] ?? p.last_payment.plan} · {dt(p.last_payment.at)} <span className="muted">({p.last_payment.id})</span></span>
+                  ? <span title={`Razorpay payment ${p.last_payment.id}, applied by ${p.last_payment.via}`}>{rupees(p.last_payment.amount)} {LEVEL[p.last_payment.plan === "premium" ? "premium" : p.last_payment.plan === "basic" ? "basic" : "free"] ?? p.last_payment.plan} · {dt(p.last_payment.at)} <span className="muted">({p.last_payment.id})</span>
+                    {p.last_payment.refunded && <span className="pill paused"> refunded {rupees(p.last_payment.amount_refunded ?? undefined)}</span>}</span>
                   : <span className="muted">–</span>}</td>
                 <td data-label="Charts">{p.charts || <span className="muted">none saved</span>}</td><td data-label="Alerts on">{p.alerts_on ?? "–"}</td>
                 <td data-label="Last seen">{dt(p.last_seen ?? undefined)}</td><td data-label="Logins">{p.logins ?? "–"}</td>
@@ -161,6 +163,71 @@ function People({ people }: { people: Person[] }) {
           </tbody>
         </table>
         {rows.length === 0 && <p className="muted">Nobody matches.</p>}
+      </div>
+    </div>
+  );
+}
+
+/** Our payment records checked against Razorpay (AP-01): missed payments are applied, the rest is shown for review. */
+function Payments() {
+  const { data, err } = useLoad(admin.payments, []);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [fresh, setFresh] = useState<PaymentCheck | null>(null);
+  const check = async () => {
+    setBusy(true); setMsg(null);
+    try { setFresh((await admin.checkPayments()).last); } catch (e: any) { setMsg(e.message); } finally { setBusy(false); }
+  };
+  if (err) return <div className="card"><h3>Payments</h3><p className="muted">{/not found|404/i.test(err) ? "This needs the latest server update: deploy the backend, then come back." : err}</p></div>;
+  if (!data) return <p className="muted center">Loading…</p>;
+  const last = fresh ?? data.last;
+  return (
+    <div className="card">
+      <div className="toolbar">
+        <h3>Payments checked against Razorpay</h3>
+        <div className="actions"><button className="secondary" disabled={busy || !data.configured} onClick={check}>{busy ? "Checking…" : "Check now"}</button></div>
+      </div>
+      <p className="muted">Compares every Razorpay payment from the last {data.days} days with what Astro Pulse applied. A payment that
+        was taken but missed (for example a lost webhook) is applied with the same rules as at checkout; nobody is charged again.
+        This also runs every night at 3:00 IST.</p>
+      {!data.configured && <div className="notice">Payments aren't switched on, so there is nothing to check.</div>}
+      {msg && <div className="notice warn">{msg}</div>}
+      {!last ? <p className="muted">Not checked yet.</p> : <>
+        <p><b>Last check:</b> {dt(last.at)} · {last.by === "schedule" ? "nightly check" : `by ${last.by}`} · {last.checked} payments
+          looked at · {last.ok} applied correctly{last.applied_now.length ? ` · ${last.applied_now.length} applied now` : ""}</p>
+        <PayRows title="Applied now: these had been missed" rows={last.applied_now} />
+        <PayRows title="Paid but not applied: needs a look" rows={last.not_applied} warn />
+        <PayRows title="Refunded: access was not changed automatically" rows={last.refunded} />
+        <PayRows title="Paid but not captured: Razorpay returns these if they stay uncaptured" rows={last.uncaptured} warn />
+        <PayRows title={`Failed attempts (${last.failed_count})`} rows={last.failed} />
+        {!last.applied_now.length && !last.not_applied.length && !last.refunded.length && !last.uncaptured.length &&
+          <p className="notice">Everything matches: every captured payment has been applied once.</p>}
+      </>}
+    </div>
+  );
+}
+
+function PayRows({ title, rows, warn }: { title: string; rows: PaymentRow[]; warn?: boolean }) {
+  if (!rows.length) return null;
+  return (
+    <div className="pay-rows">
+      <h4 className={warn ? "warn-text" : undefined}>{title}</h4>
+      <div className="scroll">
+        <table className="rtable">
+          <thead><tr><th>When</th><th>Amount</th><th>Email</th><th>Plan</th><th>Payment</th><th>Note</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.payment_id}>
+                <td data-label="When">{dt(r.created_at ?? undefined)}</td>
+                <td data-label="Amount">{rupees(r.amount)}{r.amount_refunded ? ` (refunded ${rupees(r.amount_refunded)})` : ""}</td>
+                <td data-label="Email" className="rt-main">{r.email ?? "–"}</td>
+                <td data-label="Plan">{r.plan ? (LEVEL[r.plan === "premium" ? "premium" : r.plan === "basic" ? "basic" : "free"] ?? r.plan) : "–"}</td>
+                <td data-label="Payment"><span className="muted">{r.payment_id}</span></td>
+                <td data-label="Note">{r.why ?? r.reason ?? (r.applied === false ? "never applied" : r.applied ? "was applied" : r.method ?? "")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </div>
   );

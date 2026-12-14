@@ -27,6 +27,8 @@ before trusting it.
 - PR #22: AWS permissions that PR #20 needed but lacked (payments and admin switching alerts on), found by reading the
   template before deploy, with a static permissions test.
 - Durable files created (this folder, `CLAUDE.md`, the directive copy, `scripts/check_ledger.py`, CI step).
+- PR #23: AP-01 payment check against Razorpay (Admin → Payments, nightly at 03:00 IST) and AP-15 accurate wording when
+  a payment fails, with retry in the same Razorpay window.
 
 ## Tests actually run
 
@@ -38,18 +40,17 @@ See QUALITY_EVAL Q-001 to Q-004 and Q-009: 196 backend tests pass, `cfn-lint` cl
 1. Backend deploy (`sam deploy`, same parameters as last time), then: check that the member from feedback 1 appears in
    Admin with the right plan; try the moving-text page on the phone where it was seen.
 2. Decisions: D-005 (email alerts on after paying), D-007 (incident notification assessment), D-010 (benchmark budget),
-   D-012 (Swiss Ephemeris licence), D-013 (feedback 26 to 28 and proposed AP-21, AP-22).
+   D-013 (feedback 26 to 28 and proposed AP-21, AP-22), D-015 (refunds don't end access automatically). D-012 (Swiss
+   Ephemeris licence) was deferred by the owner on 2026-12-14.
 3. Razorpay: confirm automatic capture is on; say whether Razorpay-hosted policy pages are in use or provide or approve
    terms, privacy, refund and contact pages (AP-15).
 4. Bedrock: run the model access check sent on 2026-12-12 and share the output (AP-20).
 
 ## Next actions (in order)
 
-1. Phase 1 remainder: AP-01 reconciliation with Razorpay (last sync, payments taken but not applied, failed and refunded
-   states, tests for out-of-order and duplicate events); AP-15 accurate payment-failure wording and policy pages once
-   the owner provides the text; AP-02 missing tests (duplicate names, mixed-case emails); AP-03 end-to-end suite
+1. Phase 1 remainder: AP-15 policy pages once the owner provides or approves the text; AP-03 end-to-end suite
    committed with synthetic fixtures (reverse order, back navigation, concurrent tabs, direct URLs, offline, expired
-   session).
+   session). After the deploy: run Admin → Payments → Check now, and verify AP-01, AP-02, AP-03 and AP-14 live.
 2. Phase 2: AP-16 blind career audit of the reported chart, run locally only, never committed; then anonymized,
    synthetic regression fixtures across occupations. AP-04 measurement of compute counts per visit. AP-06 real-device
    check. Start the source registry work (KNOWLEDGE_REGISTRY gaps G-1 to G-7).

@@ -91,6 +91,7 @@ choice before a public service using it goes live. AGPL means placing the whole 
 licence (the code is already public, but the repository has no licence file). The professional licence is paid (listed
 at CHF 700 for 6 years on astro.com when checked on 2026-12-14). The site is already live, so this is overdue. Source:
 https://www.astro.com/swisseph/swephinfo_e.htm
+- 2026-12-14: the owner chose "Decide later" on the decision card. Nothing changes until they decide.
 
 ## D-013 · 2026-12-14 · Feedback 26 to 28 and proposed IDs · OWNER DECISION NEEDED
 The directive maps feedback 1 to 25. Claude mapped the rest: 28 (a new member's chart wasn't saved) to AP-03 and AP-01,
@@ -100,3 +101,13 @@ P2. Both proposals stay REPORTED until the owner approves them.
 ## D-014 · 2026-12-14 · Admin chart view · PROPOSED
 The admin sees a customer's chart through a read-only, audited server route shown on the home page with a banner; no
 impersonation, no session switch, no billing identity change (AP-14). Reference: PR #20.
+
+## D-015 · 2026-12-14 · Refunds are shown, not acted on automatically · PROPOSED
+The payment check records a refund on the payment and tags it in Admin, but does not take Pro or Plus away by itself:
+a refund may be partial, a goodwill gesture, or a dispute. The owner decides case by case (free access can be removed in
+Admin; a Pro pass simply runs out). Alternative: end access automatically on a full refund. Reference: PR #23, AP-01.
+
+## D-016 · 2026-12-14 · The nightly payment check applies missed payments · PROPOSED
+Once a night (03:00 IST) and on demand, captured Razorpay payments that were never applied are applied with exactly the
+webhook's rules: the order must be paid in full and carry the buyer's email and plan. Nothing is charged; there is no
+new paid service (EventBridge Scheduler is already used by the transit scan). Reference: PR #23, AP-01.

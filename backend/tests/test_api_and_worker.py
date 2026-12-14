@@ -726,3 +726,129 @@ def test_charts_are_private_to_their_owner(aws):
         assert r["statusCode"] == 404
     me = json.loads(aws["account"].handler(api_event(method="GET", path="/api/me", token=other), None)["body"])
     assert me["charts"] == []
+
+
+def test_payment_check_against_razorpay(aws, monkeypatch):
+    """AP-01: every captured payment is applied once, missed ones are applied by the check with the webhook's rules,
+    refunds, failures and uncaptured payments are shown, and the result is kept as the last check."""
+    pay, plans = aws["pay"], aws["plans"]
+    monkeypatch.setattr(pay, "KEY_ID", "rzp_test_x")
+    monkeypatch.setattr(pay, "KEY_SECRET", "sek")
+    plans.grant("asha@example.com", "premium", "pay_ok", 15100, "webhook")
+    plans.grant("carol@example.com", "premium", "pay_ref", 15100, "checkout")
+    orders = {
+        "order_ok": {"id": "order_ok", "status": "paid", "amount_paid": 15100, "notes": {"email": "asha@example.com", "plan": "premium"}},
+        "order_m": {"id": "order_m", "status": "paid", "amount_paid": 15100, "notes": {"email": "Bob@Example.com", "plan": "premium"}},
+        "order_x": {"id": "order_x", "status": "attempted", "amount_paid": 0, "notes": {"email": "x@example.com", "plan": "basic"}},
+    }
+    real = [
+        {"id": "pay_ok", "order_id": "order_ok", "status": "captured", "amount": 15100, "created_at": 1765700000},
+        {"id": "pay_missed", "order_id": "order_m", "status": "captured", "amount": 15100, "created_at": 1765700100},
+        {"id": "pay_x", "order_id": "order_x", "status": "captured", "amount": 5100, "created_at": 1765700200},
+        {"id": "pay_ref", "order_id": "order_r", "status": "refunded", "amount": 15100, "amount_refunded": 15100, "created_at": 1765700300},
+        {"id": "pay_fail", "order_id": "order_f", "status": "failed", "amount": 15100, "error_description": "Bank declined", "created_at": 1765700400},
+        {"id": "pay_auth", "order_id": "order_a", "status": "authorized", "amount": 5100, "created_at": 1765700500},
+    ]
+    abandoned = [{"id": f"pay_c{i}", "order_id": f"order_c{i}", "status": "created", "amount": 5100} for i in range(100)]
+    calls = []
+
+    def fake(method, path, body=None):
+        calls.append(path)
+        if path.startswith("/payments?"):
+            return {"items": abandoned if "skip=0" in path else real if "skip=100" in path else []}
+        return orders[path.split("/")[-1]]
+    monkeypatch.setattr(pay, "_rzp", fake)
+
+    user = login(aws, "asha@example.com")["token"]
+    boss = login(aws, "boss@example.com")["token"]
+    get = lambda tok: pay.handler(api_event(method="GET", path="/api/pay/reconcile", token=tok), None)
+    run = lambda tok: pay.handler(api_event({}, path="/api/pay/reconcile", token=tok), None)
+    assert get(user)["statusCode"] == 403 and run(user)["statusCode"] == 403
+    assert json.loads(get(boss)["body"])["last"] is None
+
+    r = run(boss)
+    assert r["statusCode"] == 200, r["body"]
+    s = json.loads(r["body"])["last"]
+    assert s["checked"] == 106 and s["ok"] == 1  # both pages were read
+    assert [a["payment_id"] for a in s["applied_now"]] == ["pay_missed"] and s["applied_now"][0]["email"] == "bob@example.com"
+    assert [a["payment_id"] for a in s["not_applied"]] == ["pay_x"]
+    assert s["refunded"][0]["payment_id"] == "pay_ref" and s["refunded"][0]["applied"] is True
+    assert s["failed_count"] == 1 and s["failed"][0]["reason"] == "Bank declined"
+    assert [u["payment_id"] for u in s["uncaptured"]] == ["pay_auth"]
+    # the missed payment now counts, through the same rules as the webhook; the unpaid order granted nothing
+    bob = plans.get_plan("bob@example.com")
+    assert bob["level"] == "premium"
+    assert plans.get_plan("x@example.com")["level"] == "free"
+    # a refund is recorded and shown, but access is not taken away automatically
+    rec = aws["common"].alerts_table().get_item(Key={"pk": "payment#pay_ref", "sk": "payment"})["Item"]
+    assert rec["refunded_at"] and int(rec["amount_refunded"]) == 15100
+    assert plans.get_plan("carol@example.com")["level"] == "premium"
+    people = {p["email"]: p for p in _admin_get(aws, "/api/admin/subscribers")["people"]}
+    assert people["carol@example.com"]["last_payment"]["refunded"] is True
+    assert people["bob@example.com"]["last_payment"]["via"] == "reconcile"
+
+    # a second check changes nothing: no double month, no second refund entry
+    r2 = json.loads(run(boss)["body"])["last"]
+    assert r2["applied_now"] == [] and r2["ok"] == 2
+    assert plans.get_plan("bob@example.com")["premium_until"] == bob["premium_until"]
+    audit = aws["activity"].logs_table().scan()["Items"]
+    assert sum(1 for a in audit if a.get("kind") == "payment_refunded") == 1
+    assert sum(1 for a in audit if a.get("kind") == "payments_checked") == 2
+    last = json.loads(get(boss)["body"])
+    assert last["last"]["at"] == r2["at"] and last["configured"] is True
+
+    # the daily schedule runs the same check, and does nothing when payments are not configured
+    out = pay.handler({"reconcile": True}, None)
+    assert out["checked"] == 106 and out["applied_now"] == 0
+    monkeypatch.setattr(pay, "KEY_SECRET", "")
+    assert pay.handler({"reconcile": True}, None) == {"skipped": "payments are not configured"}
+    assert run(boss)["statusCode"] == 503
+
+
+def test_webhooks_out_of_order_or_repeated_grant_once(aws, monkeypatch):
+    """AP-01: payment.captured before the order is paid grants nothing; order.paid grants once; a repeated webhook and
+    the browser's own verify afterwards don't add a second month."""
+    pay = aws["pay"]
+    monkeypatch.setattr(pay, "KEY_ID", "rzp_test_x")
+    monkeypatch.setattr(pay, "KEY_SECRET", "sek")
+    monkeypatch.setattr(pay, "WEBHOOK_SECRET", "whsek")
+    order = {"id": "order_9", "amount": 15100, "status": "attempted", "amount_paid": 0,
+             "notes": {"email": "dev@example.com", "plan": "premium"}}
+    monkeypatch.setattr(pay, "_rzp", lambda method, path, body=None: dict(order))
+
+    def hook(event, with_order):
+        body = json.dumps({"event": event, "payload": {"payment": {"entity": {"id": "pay_9", "order_id": "order_9"}},
+                                                       **({"order": {"entity": dict(order)}} if with_order else {})}})
+        ev = {**api_event(path="/api/pay/webhook", raw=body), "headers": {"X-Razorpay-Signature": _sig("whsek", body)}}
+        return pay.handler(ev, None)["statusCode"]
+
+    assert hook("payment.captured", False) == 200
+    assert aws["plans"].get_plan("dev@example.com")["level"] == "free"
+    order.update(status="paid", amount_paid=15100)
+    assert hook("order.paid", True) == 200
+    first = aws["plans"].get_plan("dev@example.com")["premium_until"]
+    assert first
+    assert hook("payment.captured", False) == 200 and hook("order.paid", True) == 200
+    tok = login(aws, "dev@example.com")["token"]
+    good = {"razorpay_order_id": "order_9", "razorpay_payment_id": "pay_9", "razorpay_signature": _sig("sek", "order_9|pay_9")}
+    assert pay.handler(api_event(good, path="/api/pay/verify", token=tok), None)["statusCode"] == 200
+    assert aws["plans"].get_plan("dev@example.com")["premium_until"] == first
+    applied = [i for i in aws["common"].alerts_table().scan()["Items"] if i["pk"] == "payment#pay_9"]
+    assert len(applied) == 1
+
+
+def test_free_access_goes_by_email_not_name(aws):
+    """AP-02: two people with the same name stay separate; an email typed with capitals or spaces finds the right one."""
+    reg(aws, "ravi.one@example.com", plan="free", name="Ravi Shah")
+    reg(aws, "ravi.two@example.com", plan="free", name="Ravi Shah")
+    boss = login(aws, "boss@example.com")["token"]
+    r = aws["admin"].handler(api_event({"emails": ["  Ravi.One@Example.COM "], "free": True, "reason": "family"},
+                                       path="/api/admin/access", token=boss), None)
+    assert r["statusCode"] == 200, r["body"]
+    plans = aws["plans"]
+    assert plans.get_plan("ravi.one@example.com")["comp"] is True
+    assert plans.get_plan(" RAVI.ONE@example.com ")["comp"] is True
+    assert plans.get_plan("ravi.two@example.com")["level"] == "free"
+    people = [p for p in _admin_get(aws, "/api/admin/access")["people"] if p.get("name") == "Ravi Shah"]
+    assert sorted(p["email"] for p in people) == ["ravi.one@example.com", "ravi.two@example.com"]
+    assert {p["email"]: p["comp"] for p in people} == {"ravi.one@example.com": True, "ravi.two@example.com": False}

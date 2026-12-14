@@ -59,6 +59,9 @@ export async function buy(plan: Product): Promise<Plan | null> {
   await loadCheckout();
   const order = await createOrder(plan);
   return new Promise((resolve, reject) => {
+    // Razorpay keeps its window open after a failed attempt so the buyer can retry, so a failure is reported only if
+    // they close the window without a successful payment.
+    let failed: ApiError | null = null;
     const rzp = new window.Razorpay({
       key: order.key_id, order_id: order.order_id, amount: order.amount, currency: order.currency,
       name: "Astro Pulse", description: `${PLAN_COPY[plan].name} (${PLAN_COPY[plan].price} ${PLAN_COPY[plan].per})`,
@@ -74,9 +77,12 @@ export async function buy(plan: Product): Promise<Plan | null> {
           resolve(p);
         } catch (e) { reject(e); }
       },
-      modal: { ondismiss: () => resolve(null) },
+      modal: { ondismiss: () => (failed ? reject(failed) : resolve(null)) },
     });
-    rzp.on("payment.failed", (r: any) => reject(new ApiError(r?.error?.description ?? "Payment failed. No money was taken.", 402)));
+    rzp.on("payment.failed", (r: any) => {
+      const why = String(r?.error?.description ?? "The payment didn't go through.").replace(/\.?\s*$/, ".");
+      failed = new ApiError(`${why} If money left your account anyway, it is returned automatically, usually within a few working days.`, 402);
+    });
     rzp.open();
   });
 }
