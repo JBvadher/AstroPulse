@@ -141,6 +141,9 @@ def _update_chart(chart: dict, event: dict, email: str, ip: str):
         sets.append("#s = :s")
         names["#s"] = "status"
         vals[":s"] = data["status"]
+        # Switching alerts off is an opt-out we keep: buying a plan later must not switch them back on by itself.
+        sets.append("alerts_opt_out = :o")
+        vals[":o"] = data["status"] == "paused"
     birth_keys = {"date", "time", "place", "latitude", "longitude", "ayanamsa", "timezone"}
     if birth_keys & set(data):
         merged = {**{k: v for k, v in chart["birth"].items()}, **{k: data[k] for k in birth_keys & set(data)}}

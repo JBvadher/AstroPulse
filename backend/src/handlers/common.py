@@ -250,6 +250,30 @@ def rate_limited(bucket: str, limit: int, window_seconds: int = 3600) -> bool:
         return False
 
 
+# --- people index ---------------------------------------------------------------------
+
+PEOPLE_PK = "people"
+
+
+def touch_person(email: str | None, why: str) -> None:
+    """One row per account (pk=people, sk=email) so the admin panel lists everyone who logged in, paid, saved a chart
+    or was given free access, including people who never saved a chart. `why` is login, payment, chart or comp.
+    Never raises: bookkeeping must not break a login or a payment."""
+    if not email:
+        return
+    now = now_utc().isoformat()
+    expr = "SET first_seen = if_not_exists(first_seen, :n), last_seen = :n, #w = :n"
+    vals: dict = {":n": now}
+    if why == "login":
+        expr += " ADD logins :one"
+        vals[":one"] = 1
+    try:
+        alerts_table().update_item(Key={"pk": PEOPLE_PK, "sk": email.strip().lower()}, UpdateExpression=expr,
+                                   ExpressionAttributeNames={"#w": f"last_{why}"}, ExpressionAttributeValues=vals)
+    except Exception:  # noqa: BLE001
+        log.exception("people index update failed")
+
+
 def api_base(event: dict | None = None) -> str:
     """Public base URL of the API: from the request when available (avoids a
     circular reference in the SAM template), else from API_BASE_URL."""

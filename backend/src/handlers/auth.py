@@ -229,6 +229,7 @@ def handler(event, _context):
             activated = 0
         activity.audit("login", email, ip=ip, activated_charts=activated or None,
                        method="reviewer" if is_reviewer(email) else None)
+        common.touch_person(email, "login")  # so the admin panel lists them before they save a chart
         return common.response(200, {"token": token, "email": email, "is_admin": is_admin(email)})
 
     return common.response(404, {"error": "Not found"})

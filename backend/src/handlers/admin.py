@@ -1,8 +1,10 @@
 """Admin panel API (session email must be in ADMIN_EMAILS).
 
 GET  /api/admin/overview            KPIs, 30-day series, SES account status, recent runs
-GET  /api/admin/subscribers         every chart with status and delivery stats
+GET  /api/admin/subscribers         every chart with status and delivery stats, plus every person (account) with
+                                    their plan, including people who paid or logged in but saved no chart
 GET  /api/admin/subscribers/{id}    one chart: details, email history, upcoming alerts
+GET  /api/admin/charts/{id}         read-only preview of one saved chart with all readings (audited)
 GET  /api/admin/emails?days=7       email log (kind, recipient, subject, events, status, delivery feedback)
 GET  /api/admin/email?pk=&sk=       one logged email incl. the exact HTML that was sent
 GET  /api/admin/audit?days=7        signups, logins, confirmations, changes, unsubscribes, bounces, errors
@@ -10,7 +12,8 @@ GET  /api/admin/runs                last 60 transit-worker runs
 GET  /api/admin/chats?days=30       chat answers with model, tokens and AWS cost, plus totals
 POST /api/admin/run-worker          trigger a worker run now
 GET  /api/admin/access              everyone (unique emails) with their plan, plus the free-access list
-POST /api/admin/access {emails, free}  give or remove free full access (friends and family)
+POST /api/admin/access {emails, free, days?, reason?}  give or remove free full access (friends and family);
+                                    optional end date (days) and reason, both kept in the audit log
 """
 from __future__ import annotations
 
@@ -21,11 +24,11 @@ import os
 from collections import Counter
 from datetime import timedelta
 
-from boto3.dynamodb.conditions import Key
+from boto3.dynamodb.conditions import Attr, Key
 
 from . import activity, auth, common, plans
 from .account import summary
-from .charts import upcoming_events
+from .charts import blueprint_response, upcoming_events
 
 
 def _admin(event):
@@ -64,6 +67,105 @@ def _query_all(pk: str, limit: int | None = None, newest_first: bool = True) -> 
         if "LastEvaluatedKey" not in page:
             return items
         kw["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
+def _alerts_query(pk: str) -> list[dict]:
+    t = common.alerts_table()
+    kw = {"KeyConditionExpression": Key("pk").eq(pk)}
+    items = []
+    while True:
+        page = t.query(**kw)
+        items += page.get("Items", [])
+        if "LastEvaluatedKey" not in page:
+            return items
+        kw["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
+def _billing_records() -> tuple[dict[str, dict], dict[str, list[dict]]]:
+    """Every stored plan record by email (paid, gifted or holding chat credits) and every applied payment by email."""
+    t = common.alerts_table()
+    kw = {"FilterExpression": (Attr("pk").begins_with("plan#") & Attr("sk").eq("plan"))
+                              | (Attr("pk").begins_with("payment#") & Attr("sk").eq("payment"))}
+    plans_by, pays_by = {}, {}
+    while True:
+        page = t.scan(**kw)
+        for i in page.get("Items", []):
+            if i["sk"] == "plan":
+                plans_by[i["pk"][len("plan#"):]] = i
+            elif i.get("email"):
+                pays_by.setdefault(str(i["email"]).lower(), []).append(
+                    {"id": i["pk"][len("payment#"):], "plan": i.get("plan"), "amount": i.get("amount"), "via": i.get("via"),
+                     "at": i.get("at")})
+        if "LastEvaluatedKey" not in page:
+            return plans_by, pays_by
+        kw["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
+def _plan_state(p: dict, item: dict) -> str:
+    """One word for the admin: admin, comp (free access), pro (pass running), pro_ended (pass ran out; Plus stays, as
+    every Pro purchase includes Plus), plus (one-time), free."""
+    if p.get("admin"):
+        return "admin"
+    if p.get("comp"):
+        return "comp"
+    if p["level"] == "premium":
+        return "pro"
+    if item.get("premium_until"):
+        return "pro_ended"
+    return "plus" if p["level"] == "basic" else "free"
+
+
+def people(backfill_days: int = 60) -> list[dict]:
+    """One row per person: everyone who saved a chart, logged in, paid or was given free access.
+    Charts alone miss people who paid or logged in without saving a chart, so this also reads the people index,
+    every plan record and (for accounts from before the index existed) logins and payments in the audit log."""
+    users = _scan_users("email, #s, #n")
+    charts = Counter(u["email"] for u in users if u.get("email"))
+    alerts_on = Counter(u["email"] for u in users if u.get("email") and u.get("status") == "active")
+    names: dict[str, str] = {}
+    for u in users:
+        if u.get("email") and u.get("name") and u["email"] not in names:
+            names[u["email"]] = u["name"]
+    seen: dict[str, dict] = {}
+
+    def note(email: str, at: str | None, **extra):
+        email = (email or "").strip().lower()
+        if not email:
+            return
+        row = seen.setdefault(email, {})
+        if at:
+            row["first_seen"] = min(row.get("first_seen") or at, at)
+            row["last_seen"] = max(row.get("last_seen") or at, at)
+        for k, v in extra.items():
+            if v is not None:
+                row[k] = v
+
+    for item in _alerts_query(common.PEOPLE_PK):
+        note(item["sk"], item.get("first_seen"), logins=int(item.get("logins", 0) or 0) or None)
+        note(item["sk"], item.get("last_seen"))
+    for pk in activity.date_keys(backfill_days, "audit"):
+        for r in _query_all(pk):
+            if r.get("kind") in ("login", "payment", "signup") and r.get("email"):
+                note(r["email"], str(r.get("sk", "")).split("#")[0] or None)
+    plan_items, payments = _billing_records()
+    comps = set(plans.comp_emails())
+    out = []
+    for email in sorted(set(charts) | comps | set(seen) | set(plan_items) | set(payments)):
+        item = plan_items.get(email, {})
+        if auth.is_admin(email):
+            p = {"level": "premium", "basic": True, "premium_until": None, "admin": True}
+        else:
+            p = plans.plan_from_item(item)
+        row = seen.get(email, {})
+        pays = sorted(payments.get(email, []), key=lambda x: x.get("at") or "", reverse=True)
+        out.append({"email": email, "name": names.get(email), "charts": charts.get(email, 0),
+                    "alerts_on": alerts_on.get(email, 0), "level": p["level"], "state": _plan_state(p, item),
+                    "comp": bool(p.get("comp")), "comp_until": item.get("comp_until"), "comp_reason": item.get("comp_reason"),
+                    "admin": bool(p.get("admin")), "premium_until": item.get("premium_until"), "basic": p.get("basic"),
+                    "payments": len(pays), "last_payment": pays[0] if pays else None,
+                    "first_seen": row.get("first_seen"), "last_seen": row.get("last_seen"), "logins": row.get("logins")})
+    out.sort(key=lambda r: (r.get("last_seen") or ""), reverse=True)
+    return json.loads(json.dumps(out, default=common.json_default))
 
 
 def _days(event, default=7, maximum=90) -> int:
@@ -167,15 +269,7 @@ def handler(event, _context):
         return common.response(200, overview())
 
     if path == "/api/admin/access" and method == "GET":
-        users = _scan_users("email, #s, #n")
-        charts = Counter(u["email"] for u in users if u.get("email"))
-        comps = set(plans.comp_emails())
-        people = []
-        for email in sorted(set(charts) | comps):
-            p = plans.get_plan(email)
-            people.append({"email": email, "charts": charts.get(email, 0), "level": p["level"], "comp": email in comps,
-                           "admin": bool(p.get("admin")), "premium_until": p.get("premium_until"), "basic": p.get("basic")})
-        return common.response(200, {"people": people})
+        return common.response(200, {"people": people()})
 
     if path == "/api/admin/access" and method == "POST":
         data = common.parse_json_body(event)
@@ -183,15 +277,32 @@ def handler(event, _context):
         bad = [e for e in emails if not common.EMAIL_RE.match(e)]
         if not emails or bad or len(emails) > 200:
             return common.response(400, {"error": f"Check these emails: {', '.join(bad[:5])}" if bad else "Add at least one email."})
+        try:
+            days = int(data["days"]) if data.get("days") not in (None, "", 0, "0") else None
+            assert days is None or 1 <= days <= 3650
+        except (TypeError, ValueError, AssertionError):
+            return common.response(400, {"error": "Days must be a number from 1 to 3650, or empty for no end date."})
         for e in emails:
-            plans.set_comp(e, bool(data.get("free", True)), session["email"])
+            plans.set_comp(e, bool(data.get("free", True)), session["email"], days=days, reason=data.get("reason"))
         return common.response(200, {"ok": True, "changed": len(emails)})
 
     if path == "/api/admin/subscribers":
         users = _scan_users("user_id, email, #n, #s, created_at, confirmed_at, birth, min_severity, alerts_sent, "
                             "last_alert_at, unsubscribed_at, bounce_reason")
         users.sort(key=lambda u: u.get("created_at", ""), reverse=True)
-        return common.response(200, {"subscribers": json.loads(json.dumps(users, default=common.json_default))})
+        return common.response(200, {"subscribers": json.loads(json.dumps(users, default=common.json_default)),
+                                     "people": people()})
+
+    if path.startswith("/api/admin/charts/"):
+        # Read-only preview of one person's saved chart, exactly as they see it, for support. Audited; changes nothing.
+        uid = path.rsplit("/", 1)[1]
+        item = common.users_table().get_item(Key={"user_id": uid}).get("Item")
+        if not item:
+            return common.response(404, {"error": "Not found"})
+        activity.audit("admin_viewed_chart", session["email"], uid, common.client_ip(event), owner=item.get("email"))
+        natal = json.loads(item["natal_json"])
+        return common.response(200, {"chart": summary(item), "owner": item.get("email"), "read_only": True,
+                                     **blueprint_response(natal, common.now_utc(), "premium")})
 
     if path.startswith("/api/admin/subscribers/"):
         uid = path.rsplit("/", 1)[1]

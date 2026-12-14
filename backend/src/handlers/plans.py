@@ -32,10 +32,16 @@ def get_plan(email: str | None) -> dict:
         return {"level": "free", "basic": False, "premium_until": None}
     if auth.is_admin(email):
         return {"level": "premium", "basic": True, "premium_until": None, "admin": True, "deep_credits": 0}
-    item = common.alerts_table().get_item(Key=_key(email)).get("Item") or {}
+    return plan_from_item(common.alerts_table().get_item(Key=_key(email)).get("Item") or {})
+
+
+def plan_from_item(item: dict) -> dict:
+    """The plan a stored plan record grants (the admin panel reads many records at once and calls this directly)."""
     credits = int(item.get("deep_credits", 0) or 0)
-    if item.get("comp"):
-        return {"level": "premium", "basic": True, "premium_until": None, "comp": True, "deep_credits": credits}
+    comp_until = item.get("comp_until")
+    if item.get("comp") and (not comp_until or datetime.fromisoformat(comp_until) > common.now_utc()):
+        return {"level": "premium", "basic": True, "premium_until": None, "comp": True, "comp_until": comp_until,
+                "deep_credits": credits}
     until = item.get("premium_until")
     premium = bool(until and datetime.fromisoformat(until) > common.now_utc())
     basic = bool(item.get("basic")) or premium
@@ -78,7 +84,30 @@ def grant(email: str, plan: str, payment_id: str, amount: int, via: str) -> dict
                          "ttl": int((until_dt + timedelta(days=7)).timestamp())})
     from . import activity
     activity.audit("payment", email, None, None, plan=plan, amount=amount, payment_id=payment_id, via=via)
+    common.touch_person(email, "payment")
+    if plan in ("basic", "premium"):
+        try:
+            switch_alerts_on(email)  # alerts are what they paid for: no extra step after paying
+        except Exception:  # noqa: BLE001 - the payment is applied; alerts can still be switched on by hand
+            common.log.exception("switching alerts on after payment failed")
     return get_plan(email)
+
+
+def switch_alerts_on(email: str) -> int:
+    """Turn transit alerts on for every saved chart of this account, except charts whose alerts the person switched off
+    or unsubscribed from (those opt-outs are kept). Called when someone pays for Plus or Pro, or is given free access.
+    Returns how many charts changed."""
+    from boto3.dynamodb.conditions import Key
+    users = common.users_table()
+    now = common.now_utc().isoformat()
+    n = 0
+    for c in users.query(IndexName="EmailIndex", KeyConditionExpression=Key("email").eq(email.strip().lower()))["Items"]:
+        if c.get("status") in ("paused", "pending") and not c.get("alerts_opt_out"):
+            users.update_item(Key={"user_id": c["user_id"]},
+                              UpdateExpression="SET #s = :a, confirmed_at = if_not_exists(confirmed_at, :t)",
+                              ExpressionAttributeNames={"#s": "status"}, ExpressionAttributeValues={":a": "active", ":t": now})
+            n += 1
+    return n
 
 
 def use_deep_credit(email: str) -> bool:
@@ -103,19 +132,38 @@ def return_deep_credit(email: str) -> None:
                                       ExpressionAttributeValues={":one": 1})
 
 
-def set_comp(email: str, on: bool, by: str) -> None:
-    """Give (or take back) free full access for an email, without touching anything they paid for."""
+def set_comp(email: str, on: bool, by: str, days: int | None = None, reason: str | None = None) -> None:
+    """Give (or take back) free full access for an email, without touching anything they paid for. It never creates a
+    charge. `days` limits the gift (None = until taken back); `reason` is kept for the audit trail."""
     email = email.strip().lower()
     t = common.alerts_table()
+    now = common.now_utc()
+    reason = (reason or "").strip()[:200] or None
+    until = (now + timedelta(days=days)).isoformat() if days else None
     if on:
-        t.update_item(Key=_key(email), UpdateExpression="SET comp = :t, comp_by = :b, comp_at = :n",
-                      ExpressionAttributeValues={":t": True, ":b": by, ":n": common.now_utc().isoformat()})
-        t.put_item(Item={"pk": "comp#list", "sk": email, "by": by, "at": common.now_utc().isoformat()})
+        sets, vals = ["comp = :t", "comp_by = :b", "comp_at = :n"], {":t": True, ":b": by, ":n": now.isoformat()}
+        removes = []
+        for field, value in (("comp_until", until), ("comp_reason", reason)):
+            if value:
+                sets.append(f"{field} = :{field}")
+                vals[f":{field}"] = value
+            else:
+                removes.append(field)
+        t.update_item(Key=_key(email), UpdateExpression="SET " + ", ".join(sets) + (" REMOVE " + ", ".join(removes) if removes else ""),
+                      ExpressionAttributeValues=vals)
+        t.put_item(Item={k: v for k, v in {"pk": "comp#list", "sk": email, "by": by, "at": now.isoformat(), "until": until,
+                                           "reason": reason}.items() if v})
     else:
-        t.update_item(Key=_key(email), UpdateExpression="REMOVE comp, comp_by, comp_at")
+        t.update_item(Key=_key(email), UpdateExpression="REMOVE comp, comp_by, comp_at, comp_until, comp_reason")
         t.delete_item(Key={"pk": "comp#list", "sk": email})
     from . import activity
-    activity.audit("free_access_on" if on else "free_access_off", email, None, None, by=by)
+    activity.audit("free_access_on" if on else "free_access_off", email, None, None, by=by, until=until, reason=reason)
+    if on:
+        common.touch_person(email, "comp")
+        try:
+            switch_alerts_on(email)
+        except Exception:  # noqa: BLE001
+            common.log.exception("switching alerts on after free access failed")
 
 
 def move_account(old: str, new: str) -> None:

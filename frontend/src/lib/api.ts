@@ -98,14 +98,34 @@ export async function request<T>(method: string, path: string, body?: unknown): 
 const post = <T,>(path: string, body: unknown) => request<T>("POST", path, body);
 
 export const previewChart = (b: BirthInput) => post<Blueprint>("/api/preview-chart", b);
-export const registerChart = (b: BirthInput) => post<Blueprint & { user_id: string; status: string }>("/api/register-chart", b);
+/** Saves the chart to the signed-in account and returns it. saved=false when the account is full (the chart is still
+ * returned). Older servers answer 409 (full) or 429 (busy) instead; callers fall back to previewChart. */
+export const registerChart = (b: BirthInput) =>
+  post<Blueprint & { user_id?: string; status: string; saved?: boolean }>("/api/register-chart", b);
 
 // ---------------------------------------------------------------- auth & account
 // `password` comes back true only for the payment-gateway reviewer's test account, which signs in with a password
 export const startLogin = (email: string) => post<{ message: string; password?: boolean }>("/api/auth/start", { email });
 export const verifyLogin = (email: string, code: string, password?: string) =>
   post<Session>("/api/auth/verify", password ? { email, password } : { email, code });
-export const logout = () => post("/api/auth/logout", {}).catch(() => undefined).finally(() => setSession(null));
+/** Stop this device from receiving the account's phone notifications (a shared laptop must not keep showing the
+ * previous person's alerts). */
+async function dropPush() {
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration("./");
+    const sub = await reg?.pushManager.getSubscription();
+    if (!sub) return;
+    await post("/api/push/unsubscribe", { endpoint: sub.endpoint }).catch(() => undefined);
+    await sub.unsubscribe().catch(() => undefined);
+  } catch { /* push unsupported */ }
+}
+export const logout = async () => {
+  const email = getSession()?.email;
+  await dropPush();
+  await post("/api/auth/logout", {}).catch(() => undefined);
+  forgetAccount(email);
+  setSession(null);
+};
 
 export interface ChartSummary {
   user_id: string; name?: string; status: string; min_severity?: number; created_at?: string; confirmed_at?: string;
@@ -130,15 +150,46 @@ export function chartToInput(c: ChartSummary): BirthInput {
     place: c.birth.place, latitude: Number(c.birth.latitude), longitude: Number(c.birth.longitude), ayanamsa: c.birth.ayanamsa ?? "lahiri" };
 }
 
-// ---------------------------------------------------------------- local autofill (this device only)
-const LAST_KEY = "astropulse.lastBirth";
-export function rememberBirth(b: BirthInput) {
-  try { localStorage.setItem(LAST_KEY, JSON.stringify({ ...b, email: undefined })); } catch { /* private mode */ }
+// ---------------------------------------------------------------- this device, per account
+// Everything remembered on the device is kept per account, so on a shared laptop the next person who logs in never
+// sees the previous person's birth details or chart, and logging out clears them.
+const LEGACY_LAST_KEY = "astropulse.lastBirth"; // one value for the whole device: it showed one person's details to the next
+try { localStorage.removeItem(LEGACY_LAST_KEY); } catch { /* private mode */ }
+const birthKey = (email: string) => `astropulse.lastBirth:${email.toLowerCase()}`;
+const chartKey = (email: string) => `astropulse.chart:${email.toLowerCase()}`;
+
+export function rememberBirth(email: string | null | undefined, b: BirthInput) {
+  if (!email) return;
+  try { localStorage.setItem(birthKey(email), JSON.stringify({ ...b, email: undefined })); } catch { /* private mode */ }
 }
-export function lastBirth(): BirthInput | null {
-  try { return JSON.parse(localStorage.getItem(LAST_KEY) ?? "null"); } catch { return null; }
+export function lastBirth(email: string | null | undefined): BirthInput | null {
+  if (!email) return null;
+  try { return JSON.parse(localStorage.getItem(birthKey(email)) ?? "null"); } catch { return null; }
 }
-export function forgetBirth() { localStorage.removeItem(LAST_KEY); }
+
+/** What the home page is showing: a chart saved to the account, or a chart read without saving it. */
+export type ChartSource =
+  | { kind: "saved"; chart: ChartSummary }
+  | { kind: "preview"; input: BirthInput; label?: string; adminId?: string };
+
+/** The last chart this account opened, kept so a reload shows it at once (then refreshes it in the background). */
+export interface CachedChart { at: number; source: ChartSource; data: Blueprint }
+export function cacheChart(email: string | null | undefined, source: ChartSource, data: Blueprint) {
+  if (!email || (source.kind === "preview" && source.label)) return; // an admin looking at someone else's chart isn't cached
+  const quiet = { ...data, message: undefined, email_sent: undefined }; // "chart saved" notes are shown once, not on every reload
+  try { localStorage.setItem(chartKey(email), JSON.stringify({ at: Date.now(), source, data: quiet })); } catch { /* full or private */ }
+}
+export function cachedChart(email: string | null | undefined): CachedChart | null {
+  if (!email) return null;
+  try { return JSON.parse(localStorage.getItem(chartKey(email)) ?? "null"); } catch { return null; }
+}
+export function forgetAccount(email: string | null | undefined) {
+  if (!email) return;
+  try {
+    localStorage.removeItem(birthKey(email)); localStorage.removeItem(chartKey(email));
+    localStorage.removeItem("astropulse.chatJob"); // a question still being answered belongs to the account that asked it
+  } catch { /* private mode */ }
+}
 
 // ---------------------------------------------------------------- admin
 export interface ChatCostTotals {
@@ -146,9 +197,17 @@ export interface ChatCostTotals {
   by_mode: Record<string, { messages: number; usd: number }>;
 }
 
+/** One account in the admin panel (newer servers also list people who paid or logged in without saving a chart). */
+export interface Person {
+  email: string; name?: string | null; charts: number; alerts_on?: number; level: Level; comp: boolean; admin: boolean;
+  premium_until?: string | null; basic?: boolean; first_seen?: string | null; last_seen?: string | null; logins?: number | null;
+  state?: "admin" | "comp" | "pro" | "pro_ended" | "plus" | "free"; comp_until?: string | null; comp_reason?: string | null;
+  payments?: number; last_payment?: { id: string; plan: string; amount: number; via: string; at: string } | null;
+}
+
 export const admin = {
   overview: () => request<any>("GET", "/api/admin/overview"),
-  subscribers: () => request<{ subscribers: any[] }>("GET", "/api/admin/subscribers"),
+  subscribers: () => request<{ subscribers: any[]; people?: Person[] }>("GET", "/api/admin/subscribers"),
   subscriber: (id: string) => request<any>("GET", `/api/admin/subscribers/${id}`),
   emails: (days: number, kind = "") => request<{ emails: any[] }>("GET", `/api/admin/emails?days=${days}${kind ? `&kind=${kind}` : ""}`),
   email: (pk: string, sk: string) => request<{ email: any; html: string | null }>("GET", `/api/admin/email?pk=${encodeURIComponent(pk)}&sk=${encodeURIComponent(sk)}`),
@@ -156,8 +215,11 @@ export const admin = {
   runs: () => request<{ runs: any[] }>("GET", "/api/admin/runs"),
   chats: (days: number) => request<{ totals: ChatCostTotals; chats: any[] }>("GET", `/api/admin/chats?days=${days}`),
   runWorker: () => post<{ message: string }>("/api/admin/run-worker", {}),
-  access: () => request<{ people: { email: string; charts: number; level: Level; comp: boolean; admin: boolean; premium_until?: string | null }[] }>("GET", "/api/admin/access"),
-  setAccess: (emails: string[], free: boolean) => post<{ changed: number }>("/api/admin/access", { emails, free }),
+  access: () => request<{ people: Person[] }>("GET", "/api/admin/access"),
+  setAccess: (emails: string[], free: boolean, days?: number | null, reason?: string) =>
+    post<{ changed: number }>("/api/admin/access", { emails, free, ...(days ? { days } : {}), ...(reason ? { reason } : {}) }),
+  /** Read-only preview of someone's saved chart with all readings (audited on the server). */
+  chart: (id: string) => request<Blueprint & { chart: ChartSummary; owner: string; read_only: boolean }>("GET", `/api/admin/charts/${id}`),
 };
 
 export interface Place { label: string; lat: number; lon: number }
