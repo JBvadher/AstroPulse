@@ -110,8 +110,10 @@ CI runs the first four on every pull request and on `main` (`.github/workflows/c
   test and the permission to `template.yaml`.
 
 ## Q-010 · 2026-12-14 · Payment check against Razorpay (AP-01, AP-15)
-- Branch `feat/payment-reconcile` (PR #23). `python -m pytest` → **199 passed**; `cfn-lint template.yaml` → no errors;
-  frontend build OK.
+- Branch `feat/payment-reconcile` (PR #23). `python -m pytest` → **201 passed** (with the two tests below);
+  `cfn-lint template.yaml` → no errors; frontend build OK.
+- Also added: `test_webhooks_out_of_order_or_repeated_grant_once` (AP-01) and `test_free_access_goes_by_email_not_name`
+  (AP-02).
 - `test_payment_check_against_razorpay` (Razorpay mocked, synthetic people): reads both pages of payments (106);
   applies the missed captured payment once, with the webhook's rules; an order not paid in full grants nothing; records
   the refund without changing access; lists the failed and the uncaptured payment; a second check applies nothing again

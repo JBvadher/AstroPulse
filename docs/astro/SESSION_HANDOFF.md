@@ -48,10 +48,9 @@ See QUALITY_EVAL Q-001 to Q-004 and Q-009: 196 backend tests pass, `cfn-lint` cl
 
 ## Next actions (in order)
 
-1. Phase 1 remainder: AP-15 policy pages once the owner provides or approves the text; AP-02 missing tests (duplicate
-   names, mixed-case emails); AP-01 out-of-order webhook test; AP-03 end-to-end suite committed with synthetic fixtures
-   (reverse order, back navigation, concurrent tabs, direct URLs, offline, expired session). After the deploy: run
-   Admin → Payments → Check now.
+1. Phase 1 remainder: AP-15 policy pages once the owner provides or approves the text; AP-03 end-to-end suite
+   committed with synthetic fixtures (reverse order, back navigation, concurrent tabs, direct URLs, offline, expired
+   session). After the deploy: run Admin → Payments → Check now, and verify AP-01, AP-02, AP-03 and AP-14 live.
 2. Phase 2: AP-16 blind career audit of the reported chart, run locally only, never committed; then anonymized,
    synthetic regression fixtures across occupations. AP-04 measurement of compute counts per visit. AP-06 real-device
    check. Start the source registry work (KNOWLEDGE_REGISTRY gaps G-1 to G-7).

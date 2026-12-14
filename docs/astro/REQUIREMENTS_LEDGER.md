@@ -95,7 +95,9 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
   - [x] A second check applies nothing twice. Evidence: same test.
   - [ ] Pending checkouts (order created, never paid) are not listed; they are abandoned checkouts, not payments.
         "Cancelled at period end" does not apply because nothing renews (see AP-15).
-  - [ ] Test for an out-of-order webhook (the grant is idempotent per payment id, but there is no dedicated test).
+  - [x] Out-of-order and repeated webhooks: `payment.captured` before the order is paid grants nothing; `order.paid`
+        grants once; a repeated webhook and the browser's verify add nothing. Evidence:
+        `test_webhooks_out_of_order_or_repeated_grant_once` (PR #23).
   - [ ] Confirm the Razorpay account captures payments automatically. Access is granted only when the order is `paid`;
         an authorized but uncaptured payment is never applied and Razorpay refunds it after the capture timeout.
   - [ ] Entitlements are keyed by the verified, normalized login email (an email change moves the plan, see
@@ -122,10 +124,11 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
   - [x] Expired free access stops on its own. Evidence: same test.
   - [x] Non-admins get 403. Evidence: `test_admin_free_access_for_friends`.
   - [x] The admin function may switch the person's alerts on in AWS (PR #22). Evidence: Q-009.
-  - [ ] Test duplicate names and mixed-case or padded emails in search and grant (emails are lowercased and trimmed in code).
+  - [x] Same name, different people stay separate; an email typed with capitals or spaces finds the right account.
+        Evidence: `test_free_access_goes_by_email_not_name` (PR #23, which also trims the plan key).
   - [ ] Production check after the backend deploy (end dates and reasons need the new backend; the deployed one ignores them).
 - Dependencies: backend deploy.
-- Next step: the two missing tests, then verify in production.
+- Next step: verify in production after the backend deploy.
 - History:
   - 2026-12-14 REPORTED → IMPLEMENTED_UNVERIFIED · PR #20 · evidence: tests above · limitations: not deployed.
   - 2026-12-14 IMPLEMENTED_UNVERIFIED (unchanged) · PR #22 · admin permission to switch alerts on · evidence: Q-009.

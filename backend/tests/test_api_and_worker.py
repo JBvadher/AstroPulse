@@ -803,3 +803,52 @@ def test_payment_check_against_razorpay(aws, monkeypatch):
     monkeypatch.setattr(pay, "KEY_SECRET", "")
     assert pay.handler({"reconcile": True}, None) == {"skipped": "payments are not configured"}
     assert run(boss)["statusCode"] == 503
+
+
+def test_webhooks_out_of_order_or_repeated_grant_once(aws, monkeypatch):
+    """AP-01: payment.captured before the order is paid grants nothing; order.paid grants once; a repeated webhook and
+    the browser's own verify afterwards don't add a second month."""
+    pay = aws["pay"]
+    monkeypatch.setattr(pay, "KEY_ID", "rzp_test_x")
+    monkeypatch.setattr(pay, "KEY_SECRET", "sek")
+    monkeypatch.setattr(pay, "WEBHOOK_SECRET", "whsek")
+    order = {"id": "order_9", "amount": 15100, "status": "attempted", "amount_paid": 0,
+             "notes": {"email": "dev@example.com", "plan": "premium"}}
+    monkeypatch.setattr(pay, "_rzp", lambda method, path, body=None: dict(order))
+
+    def hook(event, with_order):
+        body = json.dumps({"event": event, "payload": {"payment": {"entity": {"id": "pay_9", "order_id": "order_9"}},
+                                                       **({"order": {"entity": dict(order)}} if with_order else {})}})
+        ev = {**api_event(path="/api/pay/webhook", raw=body), "headers": {"X-Razorpay-Signature": _sig("whsek", body)}}
+        return pay.handler(ev, None)["statusCode"]
+
+    assert hook("payment.captured", False) == 200
+    assert aws["plans"].get_plan("dev@example.com")["level"] == "free"
+    order.update(status="paid", amount_paid=15100)
+    assert hook("order.paid", True) == 200
+    first = aws["plans"].get_plan("dev@example.com")["premium_until"]
+    assert first
+    assert hook("payment.captured", False) == 200 and hook("order.paid", True) == 200
+    tok = login(aws, "dev@example.com")["token"]
+    good = {"razorpay_order_id": "order_9", "razorpay_payment_id": "pay_9", "razorpay_signature": _sig("sek", "order_9|pay_9")}
+    assert pay.handler(api_event(good, path="/api/pay/verify", token=tok), None)["statusCode"] == 200
+    assert aws["plans"].get_plan("dev@example.com")["premium_until"] == first
+    applied = [i for i in aws["common"].alerts_table().scan()["Items"] if i["pk"] == "payment#pay_9"]
+    assert len(applied) == 1
+
+
+def test_free_access_goes_by_email_not_name(aws):
+    """AP-02: two people with the same name stay separate; an email typed with capitals or spaces finds the right one."""
+    reg(aws, "ravi.one@example.com", plan="free", name="Ravi Shah")
+    reg(aws, "ravi.two@example.com", plan="free", name="Ravi Shah")
+    boss = login(aws, "boss@example.com")["token"]
+    r = aws["admin"].handler(api_event({"emails": ["  Ravi.One@Example.COM "], "free": True, "reason": "family"},
+                                       path="/api/admin/access", token=boss), None)
+    assert r["statusCode"] == 200, r["body"]
+    plans = aws["plans"]
+    assert plans.get_plan("ravi.one@example.com")["comp"] is True
+    assert plans.get_plan(" RAVI.ONE@example.com ")["comp"] is True
+    assert plans.get_plan("ravi.two@example.com")["level"] == "free"
+    people = [p for p in _admin_get(aws, "/api/admin/access")["people"] if p.get("name") == "Ravi Shah"]
+    assert sorted(p["email"] for p in people) == ["ravi.one@example.com", "ravi.two@example.com"]
+    assert {p["email"]: p["comp"] for p in people} == {"ravi.one@example.com": True, "ravi.two@example.com": False}
