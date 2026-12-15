@@ -175,3 +175,11 @@ CI runs the first four on every pull request and on `main` (`.github/workflows/c
   business", "Married", "New to astrology" and "Money" then Save shows "Based on what you told us: …" with Edit, and the
   7th-house theme switches to spouse wording; no overflow, no page errors.
 - Limits: the deployed backend does not accept `context` yet, so answers stay on the device until the deploy.
+
+## Q-015 · 2026-12-15 · Reading depth (AP-05)
+- `npm run build` passes; `npm run e2e` 40 of 40.
+- Browser check (emulated iPhone 12 Mini, reduced motion, mocked API, made-up fixture): Chart tab in Simple shows the
+  period card, "Your birth star", one insight, a single button for charts and expert details, and events without the
+  technical summary; Standard shows the earlier layout; the choice survives a reload; no horizontal overflow; no page
+  errors.
+- Limits: lab only; no beginner testing; other tabs not yet depth-aware.

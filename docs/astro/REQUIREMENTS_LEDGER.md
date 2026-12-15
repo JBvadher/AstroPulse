@@ -207,11 +207,27 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
   - 2026-12-14 REPORTED → IN_PROGRESS · PR #20 · evidence: Q-004 · limitations: client-side only.
 
 ### AP-05 — Mobile-first information architecture
-- Severity: P1 · Phase: 3 · Feedback: 3, 11, 14, 15, 17
-- Status: REPORTED
+- Severity: P1 · Phase: 3 (owner marked "Start now" on 2026-12-15) · Feedback: 3, 11, 14, 15, 17
+- Status: IN_PROGRESS (2026-12-15, PRs "Now tab" and "Reading depth")
 - Findings (audit): readings are long, equally weighted cards; Sanskrit and KP terms appear in beginner views; there is no
   simple / standard / expert setting. No user research has been done.
-- Next step: research mobile patterns, then a beginner-first prototype with progressive disclosure, tested with users.
+- Done:
+  - A "Now" tab opens first with short, outcome-first cards (AP-18).
+  - Reading depth: Simple, Standard or Expert, chosen under the tab bar and kept on the device. Until someone chooses,
+    it follows their answer to "Astrology" (AP-10) and is Simple when unknown (busy beginners first). Simple shows the
+    current period card, the birth star in plain words (feedback 17), one insight and the next events without the
+    technical summary; the charts, planet tables, nakshatra detail, transit table and Ashtakavarga sit behind one
+    "charts and expert details" button. Standard is the earlier layout. Expert also opens the "why" of every Now theme.
+  - Seven tabs fit at 375 px; below 361 px the tab bar scrolls sideways.
+- Checklist:
+  - [x] Simple / standard / expert preference. Evidence: Q-015.
+  - [x] Advanced charts, Sanskrit and KP detail behind an expandable view in Simple. Evidence: Q-015.
+  - [ ] Research of mobile patterns and user validation with beginners (not done; needs real users).
+  - [ ] Career, Money, Love and Numerology tabs adapted to the depth setting.
+  - [ ] Real Android and iOS browsers, 320 px, landscape, slow network, text zoom, keyboard.
+  - [ ] Time to first useful insight measured.
+- History:
+  - 2026-12-15 REPORTED → IN_PROGRESS · PRs "Now tab", "Reading depth" · evidence: Q-012, Q-015 · limitations: no user research; other tabs unchanged.
 
 ### AP-06 — Overlap and layout stability
 - Severity: P1 · Phase: 2 · Feedback: 6, 10
