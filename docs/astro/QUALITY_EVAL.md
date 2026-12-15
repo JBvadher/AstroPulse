@@ -183,3 +183,11 @@ CI runs the first four on every pull request and on `main` (`.github/workflows/c
   technical summary; Standard shows the earlier layout; the choice survives a reload; no horizontal overflow; no page
   errors.
 - Limits: lab only; no beginner testing; other tabs not yet depth-aware.
+
+## Q-016 · 2026-12-15 · Life-area strengths (AP-12)
+- `npm run build` passes. Browser check (emulated iPhone 12 Mini, mocked API) with both made-up fixtures: Tamsin's chart
+  shows mostly "mixed" with Career and Daily work "well supported" (10th: 32 bindus, lord Mars in the 4th); Oskar's
+  shows a spread of all three labels (2nd: 34 bindus, lord Moon in the 9th). Tapping a tile shows its reasons; no
+  horizontal overflow; no page errors.
+- Labels were checked by hand against the fixtures' bindus, dignities and placements for the tiles opened.
+- Limits: no validation against reference interpretations; aspects, vargas and dashas deliberately excluded.

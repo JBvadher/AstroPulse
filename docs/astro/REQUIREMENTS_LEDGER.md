@@ -320,10 +320,25 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
   - 2026-12-15 REPORTED → IN_PROGRESS · PR "Now tab" · evidence: Q-012 · limitations: Now tab only.
 
 ### AP-12 — Chart strengths and comparisons
-- Severity: P2 · Phase: 5 · Feedback: 16
-- Status: REPORTED
+- Severity: P2 · Phase: 5 (owner marked "Start now" on 2026-12-15) · Feedback: 16
+- Status: IN_PROGRESS (2026-12-15, PR "Life-area strengths")
 - Note: the directive rules out predicting card-game winners (DECISIONS D-009). Saving someone else's chart now says
   "only with their permission" (PR #20); full consent, isolation and deletion for secondary profiles are still to do.
+- Built: "Your 12 life areas" card on the Chart tab (`frontend/src/lib/houseStrength.ts`, `HouseStrengths.tsx`). Each
+  house gets a qualitative label (well supported, mixed, asks for more effort) from four documented traditional
+  indicators (Sarvashtakavarga bindus, lord's dignity, lord's house, occupants), with every reason shown on tap and the
+  method under "how this is worked out" (DECISIONS D-020). No numeric score, no ranking of the person, no ordering of
+  houses by "best"; house numbers are labelled as positions.
+- Checklist:
+  - [x] Transparent house/domain overview with documented formula, school, inputs and limitations. Evidence: Q-016.
+  - [x] Qualitative labels instead of an unsupported score. Evidence: Q-016.
+  - [ ] Validation of the labels against reference charts (none yet).
+  - [ ] Consent-based secondary profiles: explicit permission to store another person's data, isolation, deletion.
+  - [ ] Comparison view for relationships and business partnerships with practical due diligence and uncertainty
+        (numerology compatibility exists; no chart comparison yet).
+  - [ ] Tests for identical inputs, missing birth time, conflicting factors and ownership.
+- History:
+  - 2026-12-15 REPORTED → IN_PROGRESS · PR "Life-area strengths" · evidence: Q-016 · limitations: no comparisons yet; no validation set.
 
 ### AP-13 — Remove redundant Use in form
 - Severity: P2 · Phase: 5 (pulled forward) · Feedback: 18

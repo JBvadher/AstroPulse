@@ -1141,3 +1141,20 @@ button.sav-col:hover { transform: translateY(-3px); box-shadow: none; }
 .depth-row .seg button { min-height: 36px; }
 @media (max-width: 760px) { .depth-row { justify-content: space-between; } }
 .simple-more h3 { margin-top: 0; }
+/* ---------- life-area strengths (AP-12) ---------- */
+.hs h3 { margin: 4px 0 6px; }
+.hs-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 14px 0 10px; }
+.hs-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 10px 10px 9px; border-radius: 12px; background: rgba(255, 255, 255, .03); border: 1px solid var(--line); border-left: 3px solid var(--muted); color: var(--ink); box-shadow: none; animation: none; font: 500 13px var(--font); min-height: 44px; }
+.hs-tile::after { display: none; }
+.hs-tile small { color: var(--muted); font-size: 11px; }
+.hs-tile b { font-weight: 600; line-height: 1.25; }
+.hs-label { font-size: 11.5px; color: var(--muted); }
+.hs-tile[data-label="supported"] { border-left-color: var(--ok); } .hs-tile[data-label="supported"] .hs-label { color: var(--ok); }
+.hs-tile[data-label="effort"] { border-left-color: var(--warn); } .hs-tile[data-label="effort"] .hs-label { color: var(--warn); }
+.hs-tile.on { background: rgba(139, 125, 255, .16); border-color: var(--accent); }
+.hs-detail { margin: 6px 0 12px; padding: 12px 14px; border-radius: 12px; background: rgba(8, 6, 26, .5); border: 1px solid var(--line); }
+.hs-detail h4 { margin: 0 0 8px; }
+.hs-signals { list-style: none; margin: 0 0 6px; padding: 0; }
+.hs-signals li { margin: 4px 0; line-height: 1.45; }
+.hs-signals li.ok span { color: var(--ok); font-weight: 700; } .hs-signals li.bad span { color: var(--warn); font-weight: 700; }
+@media (max-width: 760px) { .hs-grid { grid-template-columns: repeat(2, 1fr); } }

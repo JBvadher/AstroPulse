@@ -11,6 +11,7 @@ import { Locked, Plans } from "./Plans";
 import { atLeast, usePlan } from "../lib/plan";
 import { AskChat } from "./AskChat";
 import { Now } from "./Now";
+import { HouseStrengths } from "./HouseStrengths";
 import { DEPTHS, Depth, useDepth } from "../lib/depth";
 import { loadContext } from "../lib/context";
 import { NAKSHATRA } from "../lib/insights";
@@ -182,6 +183,7 @@ export function Results({ data, greet = false, actions, chartId, chart, readOnly
         </div>
       </div>
 
+      <HouseStrengths natal={natal} />
       {simple && <SimpleStar natal={natal} />}
       {simple && take(0)}
       {simple ? (
