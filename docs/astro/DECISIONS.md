@@ -145,3 +145,17 @@ the lord's house (angles and trines support; 6, 8 and 12 challenge unless the ho
 either way gives "well supported" or "asks for more effort", otherwise "mixed". No number is shown as a score.
 Alternatives: Shadbala-based bhava bala (heavier, needs validation), or SAV alone (simpler but one-dimensional).
 Reference: PR "Life-area strengths".
+
+## D-021 · 2026-12-15 · Planet lessons become spoken encounters · PROPOSED
+The owner rejected the first AP-22 version on 2026-12-15 (device voices sound bad; lessons read as stitched facts; a
+deity would not recite house placements). Proposed design, shared as the Claude Doc "Planet encounters: research and
+plan": each planet visit is a two to three minute encounter in five movements (arrival, recognition of the person's life
+stage and current chapter in plain words, the planet's own Purana story told as memory with variants labelled, teaching,
+farewell with one question and one practice). Personalised by age band (under 25, 25 to 39, 40 to 59, 60 and above),
+AP-10 context, the planet's role (period, sub-period, Sade Sati, chosen) and one of six life areas. No houses, signs or
+degrees in spoken text; the technical reasons stay in "why this planet". Audio from a studio AI voice rendered once by
+the owner (key typed in Terminal, never committed) and served as static files with captions; no per-listen cost.
+Recommended service: ElevenLabs, alternative Sarvam; a new paid service needs the owner's yes after a listening test.
+Open: language (card posted, English and Hindi recommended), casting, and whether full encounters stay free (D-018 says
+lessons are free). Alternatives: Amazon Polly Generative (three en-IN voices, planets would sound alike), Google Chirp 3
+HD, device speech (rejected). Reference: AP-22.
