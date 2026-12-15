@@ -343,11 +343,29 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
   contradict the prediction.
 
 ### AP-17 — Numerology depth
-- Severity: P1 · Phase: 4 · Feedback: 22
-- Status: REPORTED
+- Severity: P1 · Phase: 4 (owner marked "Start now" on 2026-12-15) · Feedback: 22
+- Status: IN_PROGRESS (2026-12-15, PR "Mulank in depth")
 - Findings: numerology uses the Chaldean name table, with Mulank from the day of birth and Bhagyank from the full date
   (`frontend/src/lib/numerology.ts`, `numeroText.ts`). No source is cited for the conventions or texts yet
   (KNOWLEDGE_REGISTRY gap G-3).
+- Built: "Mulank in depth" card in the Numerology tab (`frontend/src/lib/mulank.ts`). It shows the working (for example
+  "26 → 2 + 6 = 8"), which birth days share the number, the convention (Indian/Chaldean school, one digit, no master
+  numbers for Mulank) and that the ruling planet is numerology's convention, not a chart placement. For Mulank 1 to 9:
+  essence, strengths, challenges, work, money habits, relationships, everyday habits, reflection questions, what the
+  two digits of a two-digit day add, and this personal year read through the Mulank. Mulank 8 says plainly that the
+  "unlucky 8" belief is not used. Strengths and challenges are free; the rest is for Plus and Pro, like the existing
+  numerology detail.
+- Checklist:
+  - [x] Calculation and assumptions shown; convention stated; numerology kept separate from astrology, no combined
+        score. Evidence: Q-013.
+  - [x] Mulank 8 and every number 1 to 9 covered across strengths, challenges, work, relationships, habits, reflective
+        practice and the current cycle. Evidence: Q-013.
+  - [ ] Source each convention (Cheiro 1926 and named Indian practitioners, rights checked; KNOWLEDGE_REGISTRY C-10,
+        C-11, gap G-3).
+  - [ ] Automated tests for every day 1 to 31 and month-end dates (no frontend unit test runner yet).
+  - [ ] Bhagyank and name number at the same depth.
+- History:
+  - 2026-12-15 REPORTED → IN_PROGRESS · PR "Mulank in depth" · evidence: Q-013 · limitations: texts not yet sourced line by line; no unit tests.
 
 ### AP-18 — Current / Today / Now first tab
 - Severity: P1 · Phase: 3 (owner marked "Start now" on 2026-12-15) · Feedback: 23, 24
