@@ -8,3 +8,4 @@ dist/
 frontend/e2e/.dist/
 frontend/e2e/.fixtures/
 frontend/e2e/.out/
+frontend/tests/.out/

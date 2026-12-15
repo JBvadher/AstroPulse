@@ -498,7 +498,11 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
         (Web Speech API, free, nothing sent anywhere), with pace, pitch and pauses set per planet and an optional quiet
         ambient tone per planet (Web Audio). Evidence: Q-017. Voice quality depends on the phone; not yet heard on a real
         device.
-  - [ ] Encounter scripts for all nine planets in the new form, per age band and life area, myths cited. (D-021)
+  - [x] Encounter scripts for all nine planets in the new form, per age band and life area, myths cited, English.
+        `frontend/src/lib/encounter.ts` (engine), `frontend/src/lib/encounters/en.ts` (scripts),
+        `frontend/src/components/Encounter.tsx` (shown one movement at a time on the Now tab). Evidence: Q-018.
+        Device read-aloud (Q-017) removed.
+  - [ ] Owner's tone check on the English scripts, then Hindi scripts (owner chose English and Hindi, 2026-12-15).
   - [ ] Studio voice chosen by the owner after a listening test; audio rendered once and played with captions.
   - [ ] Owner listens on their phone and accepts.
   - [ ] Human review of the voices by someone versed in Jyotish (KNOWLEDGE_REGISTRY gap G-7).

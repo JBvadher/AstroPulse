@@ -201,3 +201,15 @@ CI runs the first four on every pull request and on `main` (`.github/workflows/c
   require. The ambient tone is three quiet oscillators through a low-pass filter, faded in and out.
 - Limits: voice quality and accent depend on the device's installed voices; needs a check on a real Android phone and
   iPhone.
+
+## Q-018 · 2026-12-15 · Planet encounters, English text (AP-22, D-021)
+- `npm test` (new, `frontend/tests/encounter.test.ts`, run in CI): for all nine planets x four roles x four life stages
+  x six life areas (864 encounters) the spoken text has no chart jargon (house, dasha, nakshatra, ordinals and so on),
+  no guarantee words, no fear words, no grown-up life details for students, five movements, a named story source and a
+  length of 1,200 to 4,200 characters. Age, life stage, life area and visitor order have their own cases. 4 of 4 pass.
+- `npm run build` passes; `npm run e2e` 40 of 40. Browser check (emulated iPhone 12 Mini, made-up fixture): the card
+  opens with the arrival line, "Sit with <planet>" reveals one movement at a time, "Read it all" shows the whole
+  encounter, "why this planet" holds the chart reasons and the story source; no overflow, no page errors.
+- The device read-aloud from Q-017 is removed (owner rejected it). Recorded studio voices wait for the owner's voice
+  choice. Not yet reviewed by the owner or by someone versed in Jyotish.
+
