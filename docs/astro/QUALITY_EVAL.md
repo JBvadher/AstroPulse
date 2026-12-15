@@ -143,3 +143,16 @@ CI runs the first four on every pull request and on `main` (`.github/workflows/c
 - After the fixes: 33 of 33 in three consecutive runs (about 45 s each), then 40 of 40 with the API-level checks added.
 - Limits: fake API, so the real API is covered by the backend tests (`test_charts_are_private_to_their_owner` and the
   chat job owner check); Chromium only; push notifications blocked; not real phones.
+
+## Q-012 · 2026-12-15 · Now tab and planet voices (AP-18, AP-11, AP-22)
+- Build: `npm run build` passes. Account isolation suite `npm run e2e`: 40 of 40 (the "saved chart is hers" check now
+  finds the birthplace on the Now tab, which names whose chart it is).
+- Browser check (Chromium, emulated iPhone 12 Mini, 375 px; mocked API with the made-up Tamsin fixture computed by the
+  real engine): the Now tab opens first; themes render in the order headline, notice, actions, when, alternative,
+  expandable why; the current Antardasha and Mahadasha lords (Mars, Rahu for this fixture) speak; choosing Saturn opens
+  its full lesson; no horizontal overflow; no page errors. Seven tabs fit at 375 px; below 361 px the tab bar scrolls
+  sideways.
+- Content review of all nine voices against directive section 0: removed or softened lines that promised outcomes
+  ("I will put you in rooms...", "What you build, stays", "it will never curdle"). No line claims to know an event in
+  the reader's life.
+- Limits: no real phones, no beginner testing, no Jyotish expert review, no automated test of the text rules.

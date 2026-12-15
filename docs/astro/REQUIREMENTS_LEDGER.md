@@ -18,7 +18,7 @@ are therefore not live until the next deploy.
 **Owner of every ID:** Claude sessions build and test; the product owner approves scope, cost and policy, deploys the
 backend and does real-device checks.
 
-Last updated: 2026-12-14.
+Last updated: 2026-12-15.
 
 ## Feedback map (Round 8 feedback, 2026-12-14)
 
@@ -51,7 +51,7 @@ Last updated: 2026-12-14.
 | 24 | Everything far more granular (current period card) | AP-11, AP-18 |
 | 25 | Transit alerts should say what changes in life, not the mechanics | AP-19 |
 | 26 | Which clothing colours to wear for which occasion, each day | AP-21 (proposed) |
-| 27 | Each planet's lessons, in its own voice | AP-22 (proposed) |
+| 27 | Each planet's lessons, in its own voice | AP-22 (approved 2026-12-15) |
 | 28 | A new member's chart wasn't saved (0 saved charts, not in admin) | AP-03, AP-01 (mapping by Claude; owner to confirm) |
 
 Items 26 to 28 are not in the directive's register. The mappings and the proposed IDs are recorded in
@@ -274,8 +274,14 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
   calculation.
 
 ### AP-11 — Practical paid value
-- Severity: P1 · Phase: 3 · Feedback: 15, 17, 24
-- Status: REPORTED
+- Severity: P1 · Phase: 3 (owner marked "Start now" on 2026-12-15) · Feedback: 15, 17, 24
+- Status: IN_PROGRESS (2026-12-15, PR "Now tab")
+- Done: the Now tab's themes use the layered structure the directive asks for (plain headline, plausible
+  manifestations, a low-risk action, timing, an alternative, expandable reasons). Evidence: Q-012.
+- Still to do: apply the same structure to the Chart, Career, Money and Love tabs; reminders and "save insight";
+  research on why people pay for astrology (labelled hypotheses); a beginner test of whether the value is clear.
+- History:
+  - 2026-12-15 REPORTED → IN_PROGRESS · PR "Now tab" · evidence: Q-012 · limitations: Now tab only.
 
 ### AP-12 — Chart strengths and comparisons
 - Severity: P2 · Phase: 5 · Feedback: 16
@@ -344,10 +350,29 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
   (KNOWLEDGE_REGISTRY gap G-3).
 
 ### AP-18 — Current / Today / Now first tab
-- Severity: P1 · Phase: 3 · Feedback: 23, 24
-- Status: REPORTED
+- Severity: P1 · Phase: 3 (owner marked "Start now" on 2026-12-15) · Feedback: 23, 24
+- Status: IMPLEMENTED_UNVERIFIED (2026-12-15, PR "Now tab")
 - Note: the request for readings "so real it is scary" is handled within the directive's limits: relevant and specific,
   never surveillance claims, fear or invented events (DECISIONS D-009).
+- Built: a first tab labelled "Now" (`frontend/src/components/Now.tsx`, `frontend/src/lib/now.ts`), opened by default.
+  Card order follows directive section 5: what matters now, what you might notice, what you can do, when, an
+  alternative reading, and "why this appears in your chart" behind a tap. Up to four themes, ranked: the current
+  Antardasha (houses its lord occupies and rules, whole-sign), an event within 21 days with severity 6 or more, Sade Sati
+  or else Jupiter's gochara from the Moon, and a Career / Money / Love window that is open now. Shows the update time
+  and time zone, marks themes as new (sub-period began in the last 45 days), coming (dated event) or continuing, and
+  says when to look again (next sub-period change or event). Computed in the browser from data the deployed API already
+  sends, so it needs no backend deploy.
+- Checklist:
+  - [x] Outcome first, reasons expandable; date, time zone and update time shown. Evidence: Q-012.
+  - [x] New versus continuing influences labelled; no daily novelty when nothing changed (themes change only with
+        periods, events and transits). Code review.
+  - [x] No claim that something happened; every theme carries an alternative reading. Code review of `now.ts`.
+  - [ ] Label chosen after usability testing ("Now" is a placeholder until then).
+  - [ ] Optional "does this fit?" confirmation (needs storage; planned with AP-09).
+  - [ ] Context from AP-10 (job or business, relationship) to pick examples.
+  - [ ] Tests for time-zone boundaries, missing birth time and stale data.
+- History:
+  - 2026-12-15 REPORTED → IMPLEMENTED_UNVERIFIED · PR "Now tab" · evidence: Q-012 · limitations: no user testing, no confirmation control, no context yet.
 
 ### AP-19 — Transit intelligence and alerts
 - Severity: P1 · Phase: 3 · Feedback: 25
@@ -369,7 +394,7 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
 - History:
   - 2026-12-14 REPORTED → BLOCKED · reference: Bedrock 403 (2026-12-12) · limitations: no model measured.
 
-## Proposed IDs (not in the directive; owner approval needed)
+## IDs added outside the directive (AP-21 proposed; AP-22 approved by the owner on 2026-12-15)
 
 ### AP-21 — Daily colour guidance (proposed)
 - Severity: P2 (proposed) · Feedback: 26
@@ -377,8 +402,24 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
 - Note: would need a sourced, documented convention (weekday rulers, transits or numerology) and must stay optional
   and non-deterministic.
 
-### AP-22 — Planet lessons in their own voice (proposed)
-- Severity: P2 (proposed) · Feedback: 27
-- Status: REPORTED
-- Note: a writing style for natal placements; it must still be grounded in verified chart facts and labelled as
-  interpretation.
+### AP-22 — Planet lessons in their own voice
+- Severity: P2 · Feedback: 27 · Approved by the owner on 2026-12-15 (DECISIONS D-018)
+- Status: IMPLEMENTED_UNVERIFIED (2026-12-15, PR "Now tab")
+- Requirement (owner, 2026-12-15): lessons written as each planet speaking directly: what to do, how to behave, what to
+  improve and what to learn. Research each graha's classical character and match the tone and energy to it so it feels
+  authentic. Directive section 0 still applies: no guarantees, fear or surveillance-style claims.
+- Built: `frontend/src/lib/planetVoice.ts` holds nine voices grounded in BPHS ch. 3 (roles, royal ranks, gunas) and
+  Phaladeepika ch. 2 (significations), our own paraphrase (KNOWLEDGE_REGISTRY S-007). Sun regal and direct, Moon gentle
+  and rhythmic, Mars blunt orders, Mercury quick and playful, Jupiter a patient teacher, Venus graceful, Saturn slow and
+  sparse, Rahu restless and provocative, Ketu near-silent. Each has an introduction, "what I ask of you", "how to carry
+  yourself", "where to grow", one core lesson and an optional traditional practice. Chart lines restate only computed
+  placements: house, dignity (strong or debilitated), retrograde, combust. The Now tab shows the current Mahadasha and
+  Antardasha lords (and Saturn during Sade Sati) speaking, and any of the nine on request; "why this voice" shows the
+  classical basis, tone and chart facts, labelled as traditional symbolism.
+- Checklist:
+  - [x] Nine voices with distinct tone; text reviewed for guarantees, fear and claims about the reader. Evidence: Q-012.
+  - [x] Chart lines grounded in computed placements only. Code review.
+  - [ ] Human review of the voices by someone versed in Jyotish (KNOWLEDGE_REGISTRY gap G-7).
+  - [ ] Reader feedback on whether the voices feel authentic and useful (AP-09).
+- History:
+  - 2026-12-15 REPORTED → IMPLEMENTED_UNVERIFIED · PR "Now tab" · evidence: Q-012 · limitations: no expert or reader review.

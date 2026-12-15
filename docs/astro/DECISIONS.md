@@ -96,7 +96,8 @@ https://www.astro.com/swisseph/swephinfo_e.htm
 ## D-013 · 2026-12-14 · Feedback 26 to 28 and proposed IDs · OWNER DECISION NEEDED
 The directive maps feedback 1 to 25. Claude mapped the rest: 28 (a new member's chart wasn't saved) to AP-03 and AP-01,
 and proposed AP-21 (daily colour guidance, feedback 26) and AP-22 (planet lessons in their own voice, feedback 27) as
-P2. Both proposals stay REPORTED until the owner approves them.
+P2. Both proposals stay REPORTED until the owner approves them. Update 2026-12-15: AP-22 approved (D-018); AP-21 and
+the mapping of 28 still wait.
 
 ## D-014 · 2026-12-14 · Admin chart view · PROPOSED
 The admin sees a customer's chart through a read-only, audited server route shown on the home page with a banner; no
@@ -119,3 +120,12 @@ The login box keeps the typed email only in that tab, for 15 minutes, until the 
 login expires (30 days), the person types their email again and their chart loads from the server once instead of at
 once. Alternative: keep each account's data on the device, partitioned, until that person logs out. Reference: PR #24,
 AP-03.
+
+## D-018 · 2026-12-15 · Planet lessons approved; "Start now" order · APPROVED
+On 2026-12-15 the owner asked for lessons in each planet's own voice (feedback 27), with researched classical
+characteristics and matching tone, which approves AP-22 (D-013 is answered for AP-22; AP-21 and item 28's mapping still
+wait). The same day the owner marked AP-05, AP-10, AP-11, AP-12, AP-17 and AP-18 "Start now" in the recheck document,
+ahead of the directive's phase order (phase 2 items and AP-20 are not finished). This is an owner-requested order
+change, not a conflict: P0 work keeps priority whenever it comes up, and AP-12's consent rules are unchanged. Built in
+the browser where possible so it goes live without waiting for a backend deploy. The Now tab and planet lessons are free
+for everyone for now; which parts belong to Plus or Pro is the owner's call. Reference: PR "Now tab".
