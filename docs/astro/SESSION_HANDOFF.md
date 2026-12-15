@@ -21,6 +21,9 @@ before trusting it.
   `test_chart_context_is_optional_validated_and_private`.
 - PR #29: Simple / Standard / Expert reading depth (AP-05), `frontend/src/lib/depth.ts`.
 - PR #30: life-area strengths (AP-12), `frontend/src/lib/houseStrength.ts`, `components/HouseStrengths.tsx` (D-020).
+- PR #32: read-aloud with device speech (AP-22). The owner rejected it and the lesson style the same day; AP-22 is back to
+  IN_PROGRESS. Redesign as spoken encounters (D-021), plan and two sample scripts (Surya, Shani) in the Claude Doc
+  "Planet encounters: research and plan". Waiting for the owner's reaction to the samples and the language choice.
 
 ## Tests actually run
 
@@ -40,6 +43,8 @@ before trusting it.
 
 ## Next actions (in order)
 
+0. AP-22 encounters (owner priority): write all nine scripts in the D-021 form, the script engine with age-band tests,
+   then the listening test, one-time render on the owner's Mac and the encounter player. Replace the PR #32 device voice.
 1. AP-15 policy pages, drafted for the owner's approval (P0/P1).
 2. AP-11 and AP-05 on the Career, Money, Love and Numerology tabs (layered cards, depth-aware), and AP-10 answers used
    there and in alert emails (backend, needs a deploy).

@@ -473,7 +473,13 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
 
 ### AP-22 — Planet lessons in their own voice
 - Severity: P2 · Feedback: 27 · Approved by the owner on 2026-12-15 (DECISIONS D-018)
-- Status: IMPLEMENTED_UNVERIFIED (2026-12-15, PR "Now tab")
+- Status: IN_PROGRESS (2026-12-15, reopened after owner feedback)
+- Owner feedback (2026-12-15 13:03Z): the first version is not acceptable. Device voices sound bad; the lessons read as
+  stitched facts; a deity would never say "I am sitting in your 7th house". Wanted: real voices, storytelling,
+  conversational language with deep knowledge, personalised by age, background and life stage. New design (Claude Doc
+  "Planet encounters: research and plan", DECISIONS D-021): five-movement spoken encounters (arrival, recognition of the
+  person's life stage, the planet's own Purana story, teaching, farewell), no chart jargon in spoken text, studio AI
+  voices rendered once and served as static audio, real ambient sound, captions.
 - Requirement (owner, 2026-12-15): lessons written as each planet speaking directly: what to do, how to behave, what to
   improve and what to learn. Research each graha's classical character and match the tone and energy to it so it feels
   authentic. Directive section 0 still applies: no guarantees, fear or surveillance-style claims.
@@ -492,7 +498,11 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
         (Web Speech API, free, nothing sent anywhere), with pace, pitch and pauses set per planet and an optional quiet
         ambient tone per planet (Web Audio). Evidence: Q-017. Voice quality depends on the phone; not yet heard on a real
         device.
+  - [ ] Encounter scripts for all nine planets in the new form, per age band and life area, myths cited. (D-021)
+  - [ ] Studio voice chosen by the owner after a listening test; audio rendered once and played with captions.
+  - [ ] Owner listens on their phone and accepts.
   - [ ] Human review of the voices by someone versed in Jyotish (KNOWLEDGE_REGISTRY gap G-7).
   - [ ] Reader feedback on whether the voices feel authentic and useful (AP-09).
 - History:
   - 2026-12-15 REPORTED → IMPLEMENTED_UNVERIFIED · PR "Now tab" · evidence: Q-012 · limitations: no expert or reader review.
+  - 2026-12-15 IMPLEMENTED_UNVERIFIED → IN_PROGRESS · owner rejected tone and device voice · redesign in D-021.
