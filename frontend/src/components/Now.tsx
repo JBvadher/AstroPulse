@@ -5,6 +5,7 @@ import { buildNow, NowTheme } from "../lib/now";
 import { ChartLesson, chartLesson, Graha, GRAHAS, speakingNow, VOICES } from "../lib/planetVoice";
 import { Collapse } from "./Collapse";
 import { Depth } from "../lib/depth";
+import { canSpeak, speak } from "../lib/speak";
 
 /** The first tab (AP-18): outcome first, the reasons after, and the planets in charge speaking for themselves (AP-22). */
 export function Now({ data, chartId, chart, readOnly = false, depth = "standard" }: {
@@ -113,6 +114,21 @@ function ThemeCard({ t, openWhy = false }: { t: NowTheme; openWhy?: boolean }) {
 export function PlanetVoice({ lesson, open = false }: { lesson: ChartLesson; open?: boolean }) {
   const v = lesson.voice;
   const [full, setFull] = useState(open);
+  const [playing, setPlaying] = useState(false);
+  const stopRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopRef.current?.(), []); // stop when the card goes away (tab change, another planet)
+  const [sound, setSound] = useState(() => { try { return localStorage.getItem("astropulse.voiceSound") !== "off"; } catch { return true; } });
+  const script = [v.intro, ...lesson.lines, ...(lesson.now ? [v.period] : []), v.learn,
+    ...(full ? ["What I ask of you.", ...v.ask, "How to carry yourself.", ...v.conduct, "Where to grow.", ...v.grow] : [])].join(" ");
+  const listen = () => {
+    if (playing) { stopRef.current?.(); return; }
+    setPlaying(true);
+    stopRef.current = speak(v.planet, script, { sound, onEnd: () => { setPlaying(false); stopRef.current = null; } });
+  };
+  const toggleSound = () => {
+    const nv = !sound; setSound(nv);
+    try { localStorage.setItem("astropulse.voiceSound", nv ? "on" : "off"); } catch { /* private mode */ }
+  };
   return (
     <div className="card planet-voice" data-planet={v.planet}>
       <div className="pv-head">
@@ -122,6 +138,14 @@ export function PlanetVoice({ lesson, open = false }: { lesson: ChartLesson; ope
           {lesson.now && <p className="pv-now small">{v.planet} {lesson.now}.</p>}
         </div>
       </div>
+      {canSpeak() && (
+        <div className="pv-listen">
+          <button type="button" className={`pv-play ${playing ? "on" : ""}`} onClick={listen} aria-pressed={playing}>
+            <span aria-hidden="true">{playing ? "■" : "▶"}</span> {playing ? "Stop" : `Listen to ${v.planet}`}
+          </button>
+          <label className="pv-sound small"><input type="checkbox" checked={sound} onChange={toggleSound} /> Ambient sound</label>
+        </div>
+      )}
       <blockquote className="pv-quote">
         <p>{v.intro}</p>
         {lesson.lines.map((l) => <p key={l}>{l}</p>)}

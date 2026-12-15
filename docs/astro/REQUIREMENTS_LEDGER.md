@@ -488,6 +488,10 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
 - Checklist:
   - [x] Nine voices with distinct tone; text reviewed for guarantees, fear and claims about the reader. Evidence: Q-012.
   - [x] Chart lines grounded in computed placements only. Code review.
+  - [x] Read aloud (owner request 2026-12-15): "Listen" on each planet card uses the device's own speech voice
+        (Web Speech API, free, nothing sent anywhere), with pace, pitch and pauses set per planet and an optional quiet
+        ambient tone per planet (Web Audio). Evidence: Q-017. Voice quality depends on the phone; not yet heard on a real
+        device.
   - [ ] Human review of the voices by someone versed in Jyotish (KNOWLEDGE_REGISTRY gap G-7).
   - [ ] Reader feedback on whether the voices feel authentic and useful (AP-09).
 - History:

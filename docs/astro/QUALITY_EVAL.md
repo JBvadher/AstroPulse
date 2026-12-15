@@ -191,3 +191,13 @@ CI runs the first four on every pull request and on `main` (`.github/workflows/c
   horizontal overflow; no page errors.
 - Labels were checked by hand against the fixtures' bindus, dignities and placements for the tiles opened.
 - Limits: no validation against reference interpretations; aspects, vargas and dashas deliberately excluded.
+
+## Q-017 · 2026-12-15 · Planet lessons read aloud (AP-22)
+- `npm run build` passes; `npm run e2e` 40 of 40. Browser check (emulated iPhone 12 Mini): each planet card shows
+  "Listen to <planet>" and an "Ambient sound" switch; no overflow; no page errors. Headless Chromium has no speech
+  voices, so pressing Listen ends at once without an error; the audio itself was not heard in this environment.
+- Design: sentences are spoken one by one with per-planet rate, pitch and pause (Saturn 0.72 / 0.6 / 800 ms, Mercury
+  1.18 / 1.25 / 150 ms, Ketu 0.8 / 0.95 / 1.1 s, and so on); the first sentence starts inside the tap, which iPhones
+  require. The ambient tone is three quiet oscillators through a low-pass filter, faded in and out.
+- Limits: voice quality and accent depend on the device's installed voices; needs a check on a real Android phone and
+  iPhone.
