@@ -156,3 +156,12 @@ CI runs the first four on every pull request and on `main` (`.github/workflows/c
   ("I will put you in rooms...", "What you build, stays", "it will never curdle"). No line claims to know an event in
   the reader's life.
 - Limits: no real phones, no beginner testing, no Jyotish expert review, no automated test of the text rules.
+
+## Q-013 · 2026-12-15 · Mulank in depth (AP-17)
+- `npm run build` passes; browser check on an emulated iPhone 12 Mini with the made-up Tamsin fixture (born on the
+  21st): the card shows "21 → 2 + 1 = 3", the days 3rd, 12th, 21st and 30th, the digit shades, all sections for a Pro
+  account, and the personal-year note; no horizontal overflow, no page errors.
+- The day lists in `MULANK_DAYS` were checked by hand against the digit-sum rule for 1 to 31.
+- Text reviewed against directive section 0 and AP-17: tendencies, not fixed traits; no profession presented as
+  destined; no "unlucky number" fear; habits are everyday suggestions, not medical advice.
+- Limits: no automated test; texts are our own and not yet tied to cited sources (G-3).

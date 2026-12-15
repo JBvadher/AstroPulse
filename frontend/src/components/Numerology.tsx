@@ -9,6 +9,7 @@ import {
   VOWEL, YEAR, cheiro, numText, subconsciousText,
 } from "../lib/numeroText";
 import { Locked } from "./Plans";
+import { MULANK, MULANK_DAYS, dayFlavour, mulankWorking, yearForMulank } from "../lib/mulank";
 
 type Sec = "core" | "time" | "name" | "loshu" | "match";
 const SECS: { id: Sec; label: string; icon: string }[] = [
@@ -181,6 +182,7 @@ function Core({ p, paid }: { p: Profile; paid: boolean }) {
       )}
 
       <Indian p={p} paid={paid} />
+      <MulankDeep p={p} paid={paid} />
     </div>
   );
 }
@@ -229,6 +231,38 @@ function Indian({ p, paid }: { p: Profile; paid: boolean }) {
           <p className="muted small-note">Friendships follow the classical planetary friendships, with Rahu read like Saturn and Ketu like Mars. Remedies are traditional practices and don't replace medical, legal or financial advice.</p>
         </div>
       ) : <Locked what="Your gemstone, metal, mantra and daily habit for your ruling planet" />}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ Mulank in depth (AP-17)
+function MulankDeep({ p, paid }: { p: Profile; paid: boolean }) {
+  const t = MULANK[p.mulank];
+  const flavour = dayFlavour(p.d);
+  const list = (title: string, items: string[]) => <><h5>{title}</h5><ul className="nm-list">{items.map((x) => <li key={x}>{x}</li>)}</ul></>;
+  return (
+    <div id="nm-mulank" className="card reveal nm-card nm-mulank">
+      <span className="eyebrow">Mulank {p.mulank} in depth</span>
+      <h4>{t.essence}</h4>
+      <p className="muted small-note">
+        How it is worked out: your birth day {mulankWorking(p.d)}. Everyone born on the {MULANK_DAYS[p.mulank].map(ord).join(", ")} of any month
+        has Mulank {p.mulank}. In this (Indian, Chaldean) school the Mulank is always one digit, so 11 and 22 are not kept as
+        master numbers here. Its ruling planet, {t.planet}, is numerology's convention, not where {t.planet} sits in your birth chart.
+      </p>
+      {flavour && <p>{flavour}</p>}
+      {list("Strengths", t.strengths)}
+      {list("Challenges to watch", t.challenges)}
+      {paid ? <>
+        {list("At work", t.work)}
+        {list("Money habits", t.money)}
+        {list("In relationships", t.relationships)}
+        {list("Everyday habits that suit you", t.habits)}
+        <h5>This year for a Mulank {p.mulank}</h5>
+        <p>{yearForMulank(p.mulank, p.personalYear.value)} <span className="muted">(Personal year {p.personalYear.value} in {p.today.getFullYear()}.)</span></p>
+        {list("Questions to reflect on", t.reflect)}
+        {t.myth && <p className="muted small-note">{t.myth}</p>}
+      </> : <Locked what={`Mulank ${p.mulank} at work, with money, in relationships, daily habits, this year's cycle and reflection questions`} />}
+      <p className="muted small-note">These are traditional tendencies to reflect on, not fixed traits or predictions. Numerology is a separate system from your astrology chart, and nothing here replaces professional advice.</p>
     </div>
   );
 }
