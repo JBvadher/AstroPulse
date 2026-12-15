@@ -1135,3 +1135,9 @@ button.sav-col:hover { transform: translateY(-3px); box-shadow: none; }
 .ctx-q .chip-btn { font-size: 13px; padding: 7px 12px; min-height: 40px; }
 .ctx-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
 .now-told { margin: 8px 0 0; }
+/* ---------- reading depth (AP-05) ---------- */
+.depth-row { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin: -8px 0 6px; }
+.depth-row .seg { flex-wrap: nowrap; }
+.depth-row .seg button { min-height: 36px; }
+@media (max-width: 760px) { .depth-row { justify-content: space-between; } }
+.simple-more h3 { margin-top: 0; }

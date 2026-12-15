@@ -11,6 +11,9 @@ import { Locked, Plans } from "./Plans";
 import { atLeast, usePlan } from "../lib/plan";
 import { AskChat } from "./AskChat";
 import { Now } from "./Now";
+import { DEPTHS, Depth, useDepth } from "../lib/depth";
+import { loadContext } from "../lib/context";
+import { NAKSHATRA } from "../lib/insights";
 
 // the numerology tab carries a lot of text, so it loads only when opened
 const Numerology = lazy(() => import("./Numerology"));
@@ -44,6 +47,9 @@ export function Results({ data, greet = false, actions, chartId, chart, readOnly
   const notes = useMemo(() => insights(data), [data]);
   const guide = useMemo(() => periodGuide(data), [data]);
   const [tab, setTab] = useState<Tab>("now");
+  const familiarity = useMemo(() => (readOnly ? chart?.context : loadContext(chartId, chart?.context))?.familiarity, [chartId, chart, readOnly]);
+  const [depth, setDepth] = useDepth(familiarity);
+  const simple = depth === "simple";
   const live = usePlan();
   const level = live?.level ?? data.plan ?? "free";
   const paid = atLeast(level, "basic");
@@ -64,49 +70,8 @@ export function Results({ data, greet = false, actions, chartId, chart, readOnly
     });
   };
   const take = (i: number) => notes[i] && <InsightCard key={i} n={notes[i]} />;
-  const tabs = TABS.filter((t) => (t.id !== "money" || data.life?.money) && !(readOnly && t.id === "ask")); // older servers send no money reading
-  return (
-    <div className="results">
-      {data.message && <div className={`notice ${data.email_sent === false ? "warn" : ""}`}>{data.message}</div>}
-      {natal.warnings.map((w) => <div key={w} className="notice warn">{w}</div>)}
-
-      {greet && (
-        <div className="card welcome reveal">
-          <div className="welcome-glow" />
-          <span className="eyebrow">Your cosmic blueprint is ready</span>
-          <h2>{hello.title}</h2>
-          <p>{hello.text}</p>
-        </div>
-      )}
-
-      <div ref={tabsTop} className="tabs-top" aria-hidden="true" />
-      <div className="tabs" role="tablist" style={{ ["--n" as string]: tabs.length } as CSSProperties}>
-        {tabs.map((t) => (
-          <button key={t.id} role="tab" aria-selected={tab === t.id} className={`${tab === t.id ? "on" : ""} t-${t.id}`} onClick={() => pick(t.id)}>
-            <span className="t-icon" aria-hidden="true">{t.icon}</span> <span className="t-long">{t.label}</span><span className="t-short">{t.short}</span>
-          </button>
-        ))}
-      </div>
-
-      <div ref={panel} role="tabpanel" tabIndex={-1} className="tab-panel" aria-label={tabs.find((t) => t.id === tab)?.label}>
-      {tab === "now" && <Now data={data} chartId={chartId} chart={chart} readOnly={readOnly} />}
-      {tab === "numbers" && <Suspense fallback={<p className="muted center">Counting your numbers…</p>}><Numerology date={natal.birth.local_iso.slice(0, 10)} name={natal.name} paid={paid} /></Suspense>}
-      {tab === "ask" && <AskChat data={data} chartId={chartId ?? (data as Blueprint & { chart?: { user_id: string } }).chart?.user_id} />}
-      {(tab === "career" || tab === "money" || tab === "love") && <LifeArea key={tab} data={data} kind={tab} paid={paid} />}
-      {tab === "chart" && <>
-      <div className={`card reveal period ${guide.tone}`}>
-        <span className="eyebrow">Your current period</span>
-        <h3>{guide.headline}</h3>
-        {guide.summary && <p>{guide.summary}</p>}
-        <div className="period-cols">
-          <div><h4 className="ok">Your next steps</h4><ol>{guide.todo.map((x) => <li key={x}>{x}</li>)}</ol></div>
-          <div>
-            <h4 className="bad">Go easy on</h4><ul>{guide.avoid.map((x) => <li key={x}>{x[0].toUpperCase() + x.slice(1)}</li>)}</ul>
-            {guide.focus.length > 0 && <><h4 className="gold">Where life is active</h4><ul>{guide.focus.map((x) => <li key={x}>{x}</li>)}</ul></>}
-          </div>
-        </div>
-      </div>
-
+  const expertBlock = (
+    <>
       <div className="two charts">
         <Kundli natal={natal} style={style} onStyle={setStyle} />
         <TransitKundli natal={natal} transits={transits.planets} style={style} />
@@ -170,6 +135,65 @@ export function Results({ data, greet = false, actions, chartId, chart, readOnly
       <Ashtakavarga natal={natal} transits={transits.planets} />
       <div className="insight-pair">{take(4)}{take(5)}</div>
 
+    </>
+  );
+  const tabs = TABS.filter((t) => (t.id !== "money" || data.life?.money) && !(readOnly && t.id === "ask")); // older servers send no money reading
+  return (
+    <div className="results">
+      {data.message && <div className={`notice ${data.email_sent === false ? "warn" : ""}`}>{data.message}</div>}
+      {natal.warnings.map((w) => <div key={w} className="notice warn">{w}</div>)}
+
+      {greet && (
+        <div className="card welcome reveal">
+          <div className="welcome-glow" />
+          <span className="eyebrow">Your cosmic blueprint is ready</span>
+          <h2>{hello.title}</h2>
+          <p>{hello.text}</p>
+        </div>
+      )}
+
+      <div ref={tabsTop} className="tabs-top" aria-hidden="true" />
+      <div className="tabs" role="tablist" style={{ ["--n" as string]: tabs.length } as CSSProperties}>
+        {tabs.map((t) => (
+          <button key={t.id} role="tab" aria-selected={tab === t.id} className={`${tab === t.id ? "on" : ""} t-${t.id}`} onClick={() => pick(t.id)}>
+            <span className="t-icon" aria-hidden="true">{t.icon}</span> <span className="t-long">{t.label}</span><span className="t-short">{t.short}</span>
+          </button>
+        ))}
+      </div>
+
+      {tab !== "ask" && <DepthSwitch depth={depth} onChange={setDepth} />}
+
+      <div ref={panel} role="tabpanel" tabIndex={-1} className="tab-panel" aria-label={tabs.find((t) => t.id === tab)?.label}>
+      {tab === "now" && <Now data={data} chartId={chartId} chart={chart} readOnly={readOnly} depth={depth} />}
+      {tab === "numbers" && <Suspense fallback={<p className="muted center">Counting your numbers…</p>}><Numerology date={natal.birth.local_iso.slice(0, 10)} name={natal.name} paid={paid} /></Suspense>}
+      {tab === "ask" && <AskChat data={data} chartId={chartId ?? (data as Blueprint & { chart?: { user_id: string } }).chart?.user_id} />}
+      {(tab === "career" || tab === "money" || tab === "love") && <LifeArea key={tab} data={data} kind={tab} paid={paid} />}
+      {tab === "chart" && <>
+      <div className={`card reveal period ${guide.tone}`}>
+        <span className="eyebrow">Your current period</span>
+        <h3>{guide.headline}</h3>
+        {guide.summary && <p>{guide.summary}</p>}
+        <div className="period-cols">
+          <div><h4 className="ok">Your next steps</h4><ol>{guide.todo.map((x) => <li key={x}>{x}</li>)}</ol></div>
+          <div>
+            <h4 className="bad">Go easy on</h4><ul>{guide.avoid.map((x) => <li key={x}>{x[0].toUpperCase() + x.slice(1)}</li>)}</ul>
+            {guide.focus.length > 0 && <><h4 className="gold">Where life is active</h4><ul>{guide.focus.map((x) => <li key={x}>{x}</li>)}</ul></>}
+          </div>
+        </div>
+      </div>
+
+      {simple && <SimpleStar natal={natal} />}
+      {simple && take(0)}
+      {simple ? (
+        <div className="card reveal simple-more">
+          <h3>Your charts and the expert details</h3>
+          <p className="muted small">Your birth chart, today's sky, planet tables, nakshatras and Ashtakavarga. Switch to Standard or Expert above to see them laid out, or open them here.</p>
+          <Collapse label="charts and expert details" summary="for those who like the technical side">
+            {expertBlock}
+          </Collapse>
+        </div>
+      ) : expertBlock}
+
       <div className="card reveal">
         <h3>Next 3 events for your chart</h3>
         {upcoming.length === 0 && <p className="muted">Nothing above the alert threshold in the next 45 days. A calm stretch to build on.</p>}
@@ -180,7 +204,7 @@ export function Results({ data, greet = false, actions, chartId, chart, readOnly
                 <span className={`sev s${Math.min(10, e.severity)}`}>{e.severity}</span>
                 <div className="ev-body"><b>{e.title}</b><br /><span className="muted">{fmt(e.exact_utc, tz)}</span>
                   {e.analysis && <span className={`tone ${e.analysis.tone}`}>{e.analysis.tone}</span>}
-                  <p>{e.summary}</p></div>
+                  {!simple && <p>{e.summary}</p>}</div>
               </div>
               {e.analysis && <Analysis a={e.analysis} />}
               {!e.analysis && e.locked && <Locked what="Full report: what it means for you, timeline, do's, don'ts and remedies" />}
@@ -190,7 +214,7 @@ export function Results({ data, greet = false, actions, chartId, chart, readOnly
         {upcoming.length > 3 && <p className="muted">{upcoming.length - 3} more events follow in the next 45 days. {paid ? "Each one arrives by email before it happens." : "With Plus, each one arrives by email and on your phone before it happens."}</p>}
       </div>
 
-      {notes.length > 6 && <div className="insight-pair">{notes.slice(6).map((n, i) => <InsightCard key={i} n={n} />)}</div>}
+      {!simple && notes.length > 6 && <div className="insight-pair">{notes.slice(6).map((n, i) => <InsightCard key={i} n={n} />)}</div>}
       </>}
       </div>
 
@@ -201,6 +225,32 @@ export function Results({ data, greet = false, actions, chartId, chart, readOnly
       <Quote />
       {/* once someone has subscribed, the results stop selling to them */}
       {!paid && !readOnly && <Plans title="Get every transit report and alert for ₹51" />}
+    </div>
+  );
+}
+
+function DepthSwitch({ depth, onChange }: { depth: Depth; onChange: (d: Depth) => void }) {
+  return (
+    <div className="depth-row">
+      <span className="muted small" id="depth-label">Reading depth</span>
+      <div className="seg small" role="radiogroup" aria-labelledby="depth-label">
+        {DEPTHS.map(([d, l, hint]) => (
+          <button key={d} type="button" role="radio" aria-checked={depth === d} title={hint} className={depth === d ? "on" : ""} onClick={() => onChange(d)}>{l}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The birth star in plain words, for the Simple view (feedback 17: the full nakshatra card read like a foreign language). */
+function SimpleStar({ natal }: { natal: Blueprint["natal"] }) {
+  const n = natal.planets.Moon.nakshatra;
+  return (
+    <div className="card reveal">
+      <span className="eyebrow">Your birth star</span>
+      <h3>{n.name}</h3>
+      <p>The Moon was in {n.name} when you were born. Traditionally it gives {NAKSHATRA[n.name] ?? "its own gifts"}.</p>
+      <p className="muted small">It is one of 27 star groups the Moon passes through each month. It also sets the order of your life periods (dashas), which is why your current chapter is ruled by the planets on the Now tab.</p>
     </div>
   );
 }

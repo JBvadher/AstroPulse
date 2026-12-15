@@ -4,9 +4,12 @@ import { Context, FAMILIARITY, INTERESTS, Interest, RELATIONSHIP, WORK, isEmpty,
 import { buildNow, NowTheme } from "../lib/now";
 import { ChartLesson, chartLesson, Graha, GRAHAS, speakingNow, VOICES } from "../lib/planetVoice";
 import { Collapse } from "./Collapse";
+import { Depth } from "../lib/depth";
 
 /** The first tab (AP-18): outcome first, the reasons after, and the planets in charge speaking for themselves (AP-22). */
-export function Now({ data, chartId, chart, readOnly = false }: { data: Blueprint; chartId?: string; chart?: ChartSummary; readOnly?: boolean }) {
+export function Now({ data, chartId, chart, readOnly = false, depth = "standard" }: {
+  data: Blueprint; chartId?: string; chart?: ChartSummary; readOnly?: boolean; depth?: Depth;
+}) {
   const [ctx, setCtx] = useState<Context | null>(() => (readOnly ? chart?.context ?? null : loadContext(chartId, chart?.context)));
   useEffect(() => { setCtx(readOnly ? chart?.context ?? null : loadContext(chartId, chart?.context)); }, [chartId, chart?.context, readOnly]);
   const [asking, setAsking] = useState(false);
@@ -52,7 +55,7 @@ export function Now({ data, chartId, chart, readOnly = false }: { data: Blueprin
           onSkip={() => { setAsking(false); setSkipped(true); try { sessionStorage.setItem("astropulse.ctxSkip", "1"); } catch { /* private mode */ } }} />
       )}
 
-      {view.themes.map((t) => <ThemeCard key={t.id} t={t} openWhy={ctx?.familiarity === "expert"} />)}
+      {view.themes.slice(0, depth === "simple" ? 3 : 4).map((t) => <ThemeCard key={t.id} t={t} openWhy={depth === "expert"} />)}
 
       {view.revisit && (
         <div className="card now-revisit">
