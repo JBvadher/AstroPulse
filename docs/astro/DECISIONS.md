@@ -128,7 +128,7 @@ wait). The same day the owner marked AP-05, AP-10, AP-11, AP-12, AP-17 and AP-18
 ahead of the directive's phase order (phase 2 items and AP-20 are not finished). This is an owner-requested order
 change, not a conflict: P0 work keeps priority whenever it comes up, and AP-12's consent rules are unchanged. Built in
 the browser where possible so it goes live without waiting for a backend deploy. The Now tab and planet lessons are free
-for everyone for now; which parts belong to Plus or Pro is the owner's call. Reference: PR "Now tab".
+for everyone: the owner chose "Keep both free" on 2026-12-15. Reference: PR "Now tab".
 
 ## D-019 · 2026-12-15 · Where the quick answers live · PROPOSED
 The AP-10 answers belong to a chart (a person may keep charts for family members), are stored on the chart record from
