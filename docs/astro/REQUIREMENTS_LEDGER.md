@@ -508,6 +508,10 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
         timeline (ages, the period before, the stretch inside it, the next stretch), Sade Sati phase, the planet's own
         move in the next 75 days, strength at birth, life area, life stage, and work and relationship answers. Myths
         removed from the spoken text. Evidence: Q-019.
+  - [x] Owner feedback 2026-12-15 14:39Z: drop the parts, titles and Continue button; one full speech like a sage's
+        talk that appears as you scroll; more personal. Done: one continuous speech (`Encounter.speech`) opening with
+        the person's first name, each planet's core teaching (`wisdom`) and spoken links between thoughts (`bridge`);
+        paragraphs rise into view on scroll (shown at once with reduced motion). Evidence: Q-020.
   - [ ] Owner's tone check on the rewrite, then Hindi (owner chose English and Hindi, 2026-12-15).
   - [ ] Studio voice chosen by the owner after a listening test; audio rendered once and played with captions.
   - [ ] Owner listens on their phone and accepts.

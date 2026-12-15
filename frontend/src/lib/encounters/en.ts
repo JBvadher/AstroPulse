@@ -67,6 +67,8 @@ export const EN: Kits = {
     },
     practice: "This Tuesday, do something that makes you sweat. Recite the Hanuman Chalisa if that is your way. Give a little red lentil to someone who is hungry.",
     close: "The hour has struck. Meet it standing. Meet it awake. Meet it now.",
+    wisdom: "Understand what I am. I am not anger. Anger is my fire without a master. I am the force that turns a wish into a deed. Every great thing ever built began with someone who stopped talking and lifted the first stone. Courage is not the absence of fear. Courage is fear that has been given orders.",
+    bridge: { years: "Now listen, and I will tell you where you stand in time.", push: "So here is what I demand of you.", heed: "And mark this well.", go: "Enough words." },
   },
 
   Saturn: {
@@ -135,6 +137,8 @@ export const EN: Kits = {
     },
     practice: "This Saturday, serve someone who has less than you, and tell no one. Light a small lamp of sesame oil in the evening, if that is your way.",
     close: "Now go. Slowly. Properly. I will know.",
+    wisdom: "Understand how I work. I am not misfortune. I am the law that every action returns to the one who made it. I move slowly so that you can see the thread between what you did and what came back. I give nothing for free, and I take nothing unfairly. Those who fear me have usually been borrowing from their future. Those who work honestly find, in the end, that I was their most loyal friend.",
+    bridge: { years: "Now let me open your ledger.", push: "So this is what I require of you.", heed: "And understand me clearly.", go: "That is enough for today." },
   },
 
   Sun: {
@@ -197,6 +201,8 @@ export const EN: Kits = {
     },
     practice: "This Sunday, wake before sunrise. Offer water to the rising Sun, or simply stand in the first light for a few breaths. Thank one person who made your path possible.",
     close: "Now rise. Every day, like me. That is all leadership is.",
+    wisdom: "Know what I am. I am the self in you, the spark that says: I am. Every other light in your sky borrows from me. When I am honoured in you, you know your worth without needing to shout it. When I am wounded in you, you either shrink or you shout, and neither is royalty. True authority is quiet and steady, and it shows up every single day. Like me.",
+    bridge: { years: "Now let me tell you where your reign stands.", push: "So this is what I ask of my heir.", heed: "And remember this.", go: "Go now." },
   },
 
   Moon: {
@@ -259,6 +265,8 @@ export const EN: Kits = {
     },
     practice: "This Monday, sit near water for a few minutes in the evening. Offer a little milk or water at a Shiva shrine, if that is your way. Call someone who mothered you.",
     close: "Go and rest now. Tomorrow night I will look different. So will you. That is allowed.",
+    wisdom: "Know this about me. I am your mind, and your mind is not you. It waxes and wanes as I do. A thought that fills the whole sky tonight will be a thin sliver by next week. Do not build your life on one night's mood. Watch it, the way you watch me cross the sky, and let it pass.",
+    bridge: { years: "Come, let me tell you about the tides of your years.", push: "So, dear one, this is what I ask.", heed: "And hear me gently, but hear me.", go: "Now." },
   },
 
   Mercury: {
@@ -321,6 +329,8 @@ export const EN: Kits = {
     },
     practice: "This Wednesday, learn one new thing and teach it to someone. Give green moong or a book to someone who needs it, if you like.",
     close: "Right, off I go. Choose your words. They are choosing your life.",
+    wisdom: "Here is my secret, and it is a good one. Intelligence is not knowing a lot. It is connecting things. The one who can explain, translate, bargain and listen will never go hungry. Words are tools. Sharpen them daily, and never use them as weapons against the truth.",
+    bridge: { years: "Now, a quick lesson in timing!", push: "Here is your homework.", heed: "And a little warning, because I like you.", go: "That's it, lesson over." },
   },
 
   Jupiter: {
@@ -383,6 +393,8 @@ export const EN: Kits = {
     },
     practice: "This Thursday, teach someone something, or thank a teacher who helped you. Give yellow lentils or food to someone in need, if that is your way.",
     close: "Class is never over. But you did well today. Go with my blessing.",
+    wisdom: "Hear the oldest teaching I know. What you give grows, and what you hoard shrinks. Knowledge shared doubles. Wealth shared multiplies. Kindness returns from directions you cannot predict. Grace is not luck, child. It is the natural harvest of a life lived with generosity and right action.",
+    bridge: { years: "Let me show you the season of learning you stand in.", push: "So, my child, this is my counsel.", heed: "And one caution, given with love.", go: "Go now." },
   },
 
   Venus: {
@@ -445,6 +457,8 @@ export const EN: Kits = {
     },
     practice: "This Friday, make something beautiful: a meal, a corner of your home, a song. Share white sweets with someone, if you like.",
     close: "Go gently, darling. Joy is not a reward. It is part of the path.",
+    wisdom: "Let me teach you what most people never learn. Pleasure is not the enemy of a good life. It is part of it. Beauty, love, music, a meal cooked with care: these are not distractions from the sacred. They are the sacred, met through the senses. The whole art is to enjoy without being owned.",
+    bridge: { years: "Now let me tell you about the seasons of your heart.", push: "So here is what I want for you, darling.", heed: "And a little truth, wrapped in silk.", go: "Now go." },
   },
 
   Rahu: {
@@ -505,6 +519,8 @@ export const EN: Kits = {
     },
     practice: "This Saturday, spend a few hours without screens, or give away something you wanted to keep. Pray to Durga, if that is your way.",
     close: "I will be around. I always am, at the edge of things. Want wisely.",
+    wisdom: "Understand me. I am a head without a body. I can taste, but I can never feel full. That is why I push you toward the new, the foreign, the forbidden. I am the engine of every ambition anyone ever had. But an engine needs a driver. If you do not steer me, I will steer you.",
+    bridge: { years: "Let me tell you where the hunger has taken you.", push: "So here is what I whisper to you.", heed: "And here is the trap. Listen closely.", go: "Enough." },
   },
 
   Ketu: {
@@ -565,5 +581,7 @@ export const EN: Kits = {
     },
     practice: "This Tuesday, sit for ten minutes in silence, or pray to Ganesha, if that is your way. Give a blanket or some food to someone who has nothing.",
     close: "That is all. Go lightly.",
+    wisdom: "I am a body without a head. I do not want. That is my gift. Whatever you have already mastered, I make you weary of, so that you can move on. When something you once loved suddenly feels empty, that is me. It is not a loss. It is a graduation.",
+    bridge: { years: "Where you stand in time.", push: "What I ask.", heed: "Know this.", go: "Enough." },
   },
 };

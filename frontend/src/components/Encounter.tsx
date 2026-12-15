@@ -10,17 +10,27 @@ const ROLE_LINE: Record<Role, string> = {
   guest: "came because you called",
 };
 
-/** A planet speaking to the person (AP-22, D-021), read one part at a time like a conversation, or all at once. */
+/**
+ * A planet speaking to the person (AP-22, D-021): one continuous talk, like sitting before a sage. Each paragraph
+ * rises into view as the reader scrolls to it; with reduced motion everything is simply shown.
+ */
 export function EncounterCard({ e, start = false }: { e: Encounter; start?: boolean }) {
   const v = VOICES[e.planet];
-  const [step, setStep] = useState(start ? 0 : -1);
-  const [all, setAll] = useState(false);
-  useEffect(() => { setStep(start ? 0 : -1); setAll(false); }, [e.planet, e.role, e.area, e.stage, start]);
-  const last = e.movements.length - 1;
-  const lastShown = useRef<HTMLElement>(null);
-  // after "Continue", bring the new part into view (on a phone it opens below the fold)
-  useEffect(() => { if (step > 0 && !all) lastShown.current?.scrollIntoView({ block: "start", behavior: "smooth" }); }, [step, all]);
-  const shown = all ? e.movements : step >= 0 ? e.movements.slice(0, step + 1) : [];
+  const [open, setOpen] = useState(start);
+  useEffect(() => { setOpen(start); }, [e.planet, e.role, e.area, e.stage, start]);
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = body.current;
+    if (!open || !root) return;
+    const ps = Array.from(root.querySelectorAll<HTMLElement>(".enc-p"));
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (still || typeof IntersectionObserver === "undefined") { ps.forEach((p) => p.setAttribute("data-in", "")); return; }
+    const io = new IntersectionObserver((entries) => {
+      for (const en of entries) if (en.isIntersecting) { en.target.setAttribute("data-in", ""); io.unobserve(en.target); }
+    }, { rootMargin: "0px 0px -12% 0px", threshold: 0.15 });
+    ps.forEach((p) => io.observe(p));
+    return () => io.disconnect();
+  }, [open, e]);
   return (
     <div className="card planet-voice encounter" data-planet={e.planet}>
       <div className="pv-head">
@@ -31,37 +41,17 @@ export function EncounterCard({ e, start = false }: { e: Encounter; start?: bool
         </div>
       </div>
       <p className="enc-manner">{e.manner}</p>
-      {step < 0 && !all ? (
+      {!open ? (
         <>
-          <p className="enc-teaser">{e.movements[0].text.split("\n\n")[0]}</p>
-          <div className="enc-actions">
-            <button type="button" className="pv-play" onClick={() => setStep(0)}>Hear {v.sanskrit}</button>
-            <button type="button" className="link" onClick={() => setAll(true)}>Read it all</button>
-          </div>
+          <p className="enc-teaser">{e.speech[0]}</p>
+          <button type="button" className="pv-play" onClick={() => setOpen(true)}>Hear {v.sanskrit}</button>
         </>
       ) : (
-        <>
-          <ol className="enc-steps" aria-label="Parts of this encounter">
-            {e.movements.map((m, i) => (
-              <li key={m.kind} className={all || i <= step ? "on" : ""} aria-current={!all && i === step ? "step" : undefined}>
-                <span className="sr">{m.title}</span>
-              </li>
-            ))}
-          </ol>
-          <div className="enc-body" aria-live="polite">
-            {shown.map((m, i) => (
-              <section key={m.kind} ref={i === shown.length - 1 ? lastShown : undefined} className={`enc-move enc-${m.kind}`}>
-                <h4>{m.title}</h4>
-                {m.text.split("\n\n").map((p) => <p key={p}>{p}</p>)}
-              </section>
-            ))}
-          </div>
-          <div className="enc-actions">
-            {!all && step < last && <button type="button" className="pv-play" onClick={() => setStep(step + 1)}>Continue</button>}
-            {!all && step < last && <button type="button" className="link" onClick={() => setAll(true)}>Read it all</button>}
-            {(all || step === last) && <button type="button" className="link" onClick={() => { setAll(false); setStep(-1); }}>Close</button>}
-          </div>
-        </>
+        <div className="enc-speech" ref={body}>
+          {e.speech.map((p, i) => <p key={i} className={`enc-p${i === 0 ? " enc-first" : ""}`} style={{ transitionDelay: i < 2 ? `${i * 180}ms` : undefined }}>{p}</p>)}
+          <p className="enc-p enc-sign">{v.sanskrit}</p>
+          <button type="button" className="link" onClick={() => setOpen(false)}>Close</button>
+        </div>
       )}
       <Collapse label="why this planet">
         {e.why.map((w) => <p key={w} className="small">{w}</p>)}
