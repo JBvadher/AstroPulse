@@ -1,12 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Blueprint } from "../lib/api";
+import { Blueprint, ChartSummary } from "../lib/api";
+import { Context, FAMILIARITY, INTERESTS, Interest, RELATIONSHIP, WORK, isEmpty, label, loadContext, saveContext } from "../lib/context";
 import { buildNow, NowTheme } from "../lib/now";
 import { ChartLesson, chartLesson, Graha, GRAHAS, speakingNow, VOICES } from "../lib/planetVoice";
 import { Collapse } from "./Collapse";
 
 /** The first tab (AP-18): outcome first, the reasons after, and the planets in charge speaking for themselves (AP-22). */
-export function Now({ data }: { data: Blueprint }) {
-  const view = useMemo(() => buildNow(data), [data]);
+export function Now({ data, chartId, chart, readOnly = false }: { data: Blueprint; chartId?: string; chart?: ChartSummary; readOnly?: boolean }) {
+  const [ctx, setCtx] = useState<Context | null>(() => (readOnly ? chart?.context ?? null : loadContext(chartId, chart?.context)));
+  useEffect(() => { setCtx(readOnly ? chart?.context ?? null : loadContext(chartId, chart?.context)); }, [chartId, chart?.context, readOnly]);
+  const [asking, setAsking] = useState(false);
+  const [skipped, setSkipped] = useState(() => sessionStorage.getItem("astropulse.ctxSkip") === "1");
+  const view = useMemo(() => buildNow(data, new Date(), ctx), [data, ctx]);
   const speaking = useMemo(() => speakingNow(data), [data]);
   const [pick, setPick] = useState<Graha | null>(null);
   const picked = useMemo(() => (pick ? chartLesson(data.natal, pick) : null), [data, pick]);
@@ -25,6 +30,15 @@ export function Now({ data }: { data: Blueprint }) {
           Updated {view.asOf} ({data.natal.birth.timezone}). Read from your birth chart, your current periods and today's
           planet positions. A planning guide, not a prediction.
         </p>
+        {!isEmpty(ctx) && !asking && (
+          <p className="small now-told">
+            <b>Based on what you told us:</b> {[label(RELATIONSHIP, ctx?.relationship), label(WORK, ctx?.work), label(FAMILIARITY, ctx?.familiarity), ctx?.interests?.length ? `interested in ${ctx.interests.map((i) => label(INTERESTS, i)!.toLowerCase()).join(", ")}` : ""].filter(Boolean).join(" · ")}.
+            {!readOnly && <> <button type="button" className="link" onClick={() => setAsking(true)}>Edit</button></>}
+          </p>
+        )}
+        {isEmpty(ctx) && skipped && !asking && !readOnly && (
+          <p className="small"><button type="button" className="link" onClick={() => setAsking(true)}>Make this more personal</button></p>
+        )}
         {view.focus.length > 0 && (
           <div className="now-focus" aria-label="Life areas in focus">
             {view.focus.map((f) => <span key={f.house} className="chip">{f.label}</span>)}
@@ -32,7 +46,13 @@ export function Now({ data }: { data: Blueprint }) {
         )}
       </div>
 
-      {view.themes.map((t) => <ThemeCard key={t.id} t={t} />)}
+      {!readOnly && (asking || (isEmpty(ctx) && !skipped)) && (
+        <ContextCard initial={ctx} chartId={chartId}
+          onDone={(c) => { setCtx(c); setAsking(false); }}
+          onSkip={() => { setAsking(false); setSkipped(true); try { sessionStorage.setItem("astropulse.ctxSkip", "1"); } catch { /* private mode */ } }} />
+      )}
+
+      {view.themes.map((t) => <ThemeCard key={t.id} t={t} openWhy={ctx?.familiarity === "expert"} />)}
 
       {view.revisit && (
         <div className="card now-revisit">
@@ -63,7 +83,7 @@ export function Now({ data }: { data: Blueprint }) {
   );
 }
 
-function ThemeCard({ t }: { t: NowTheme }) {
+function ThemeCard({ t, openWhy = false }: { t: NowTheme; openWhy?: boolean }) {
   return (
     <div className="card now-theme" data-status={t.status}>
       <span className="now-badge">{t.label}</span>
@@ -80,7 +100,7 @@ function ThemeCard({ t }: { t: NowTheme }) {
       </div>
       <p className="now-when"><b>When:</b> {t.window}</p>
       <p className="muted small now-alt">{t.alt}</p>
-      <Collapse label="why this appears in your chart">
+      <Collapse key={String(openWhy)} label="why this appears in your chart" open={openWhy}>
         <ul className="small">{t.why.map((x) => <li key={x}>{x}</li>)}</ul>
       </Collapse>
     </div>
@@ -124,6 +144,64 @@ export function PlanetVoice({ lesson, open = false }: { lesson: ChartLesson; ope
         {lesson.facts.length > 0 && <p className="small"><b>In your chart:</b> {lesson.facts.join("; ")}.</p>}
         <p className="small muted">Roles from Brihat Parashara Hora Shastra ch. 3 and significations from Phaladeepika ch. 2, in our own words. Traditional symbolism for reflection, not a prediction or professional advice.</p>
       </Collapse>
+    </div>
+  );
+}
+
+/** AP-10: a few quick, optional questions. Every one can be skipped and changed later. */
+function ContextCard({ initial, chartId, onDone, onSkip }: {
+  initial: Context | null; chartId?: string; onDone: (c: Context | null) => void; onSkip: () => void;
+}) {
+  const [c, setC] = useState<Context>(initial ?? {});
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const one = <K extends "relationship" | "work" | "familiarity">(k: K, list: [NonNullable<Context[K]>, string][], title: string) => (
+    <fieldset className="ctx-q">
+      <legend>{title}</legend>
+      <div className="chips">
+        {list.map(([v, l]) => (
+          <button key={v} type="button" className={`chip-btn ${c[k] === v ? "on" : ""}`} aria-pressed={c[k] === v}
+            onClick={() => setC({ ...c, [k]: c[k] === v ? undefined : v })}>{l}</button>
+        ))}
+      </div>
+    </fieldset>
+  );
+  const toggle = (i: Interest) => {
+    const now = new Set(c.interests ?? []);
+    if (now.has(i)) now.delete(i); else now.add(i);
+    setC({ ...c, interests: [...now] });
+  };
+  const save = async () => {
+    setBusy(true); setNote(null);
+    try {
+      const where = await saveContext(chartId, isEmpty(c) ? null : c);
+      onDone(isEmpty(c) ? null : c);
+      if (where === "page") setNote("Used on this page only. Log in and save the chart to keep it.");
+    } catch {
+      setNote("We couldn't save that just now. Your answers are used on this page; try again later to keep them.");
+      onDone(isEmpty(c) ? null : c);
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="card ctx-card">
+      <h3>Make this more personal <small className="muted">(optional)</small></h3>
+      <p className="muted small">A few taps help us pick examples that fit your life and leave out advice that doesn't. Your answers never change the chart itself. Skip any question.</p>
+      {one("work", WORK, "Your work")}
+      {one("relationship", RELATIONSHIP, "Relationships")}
+      {one("familiarity", FAMILIARITY, "Astrology")}
+      <fieldset className="ctx-q">
+        <legend>What matters most to you now? <span className="muted">(any)</span></legend>
+        <div className="chips">
+          {INTERESTS.map(([v, l]) => (
+            <button key={v} type="button" className={`chip-btn ${c.interests?.includes(v) ? "on" : ""}`} aria-pressed={!!c.interests?.includes(v)} onClick={() => toggle(v)}>{l}</button>
+          ))}
+        </div>
+      </fieldset>
+      <div className="ctx-actions">
+        <button type="button" className="cta small" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save"}</button>
+        <button type="button" className="secondary" onClick={onSkip}>Skip for now</button>
+      </div>
+      {note && <p className="small muted">{note}</p>}
     </div>
   );
 }

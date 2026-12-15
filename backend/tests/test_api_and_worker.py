@@ -852,3 +852,39 @@ def test_free_access_goes_by_email_not_name(aws):
     people = [p for p in _admin_get(aws, "/api/admin/access")["people"] if p.get("name") == "Ravi Shah"]
     assert sorted(p["email"] for p in people) == ["ravi.one@example.com", "ravi.two@example.com"]
     assert {p["email"]: p["comp"] for p in people} == {"ravi.one@example.com": True, "ravi.two@example.com": False}
+
+
+def test_chart_context_is_optional_validated_and_private(aws):
+    """AP-10: quick answers about the person are stored with their chart, from fixed choices only, and never change the
+    calculation."""
+    r, tok = reg(aws, plan="free")
+    uid = json.loads(r["body"])["user_id"]
+    p = f"/api/me/charts/{uid}"
+    users = aws["common"].users_table()
+    natal_before = users.get_item(Key={"user_id": uid})["Item"]["natal_json"]
+
+    ctx = {"relationship": "married", "work": "business", "familiarity": "new", "interests": ["money", "career", "money"]}
+    r = aws["account"].handler(api_event({"context": ctx}, method="PATCH", path=p, token=tok), None)
+    assert r["statusCode"] == 200, r["body"]
+    saved = json.loads(r["body"])["chart"]["context"]
+    assert saved == {"relationship": "married", "work": "business", "familiarity": "new", "interests": ["career", "money"]}
+    assert users.get_item(Key={"user_id": uid})["Item"]["natal_json"] == natal_before  # the chart itself is untouched
+
+    r = aws["account"].handler(api_event(method="GET", path=p, token=tok), None)
+    assert json.loads(r["body"])["chart"]["context"]["work"] == "business"
+
+    # skipped questions are simply absent; anything outside the choices is refused
+    r = aws["account"].handler(api_event({"context": {"work": "studying", "relationship": ""}}, method="PATCH", path=p, token=tok), None)
+    assert json.loads(r["body"])["chart"]["context"] == {"work": "studying"}
+    for bad in ({"relationship": "complicated"}, {"income": "high"}, {"interests": ["gambling"]}, {"interests": "career"}, "x"):
+        r = aws["account"].handler(api_event({"context": bad}, method="PATCH", path=p, token=tok), None)
+        assert r["statusCode"] == 400, bad
+
+    # someone else can't read or change it
+    other = login(aws, "ravi@example.com")["token"]
+    r = aws["account"].handler(api_event({"context": {"work": "retired"}}, method="PATCH", path=p, token=other), None)
+    assert r["statusCode"] == 404
+
+    # clearing removes it
+    r = aws["account"].handler(api_event({"context": None}, method="PATCH", path=p, token=tok), None)
+    assert "context" not in json.loads(r["body"])["chart"]
