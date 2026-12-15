@@ -225,3 +225,11 @@ CI runs the first four on every pull request and on `main` (`.github/workflows/c
   main period); a period that began before birth is spoken as "from birth". `npm run build`, `npm run e2e` 40 of 40,
   phone-size check without overflow or page errors.
 
+## Q-020 · 2026-12-15 · Planet speech as one flowing talk (AP-22)
+- `npm test` 7 of 7, including: the speech opens with the made-up person's first name, carries the planet's core
+  teaching and its spoken links, and has no section titles; the jargon, promise and fear rules now run on the whole
+  spoken text (bridges and teaching included) for all 1,728 cases.
+- Browser check (emulated iPhone 12 Mini, made-up fixture): with motion allowed, only the paragraphs in view are
+  revealed ("111000000000" after opening) and the rest rise in as you scroll; with reduced motion all are shown.
+  No overflow, no page errors. `npm run build`; `npm run e2e` 40 of 40.
+

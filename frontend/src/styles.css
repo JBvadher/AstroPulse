@@ -1181,3 +1181,11 @@ button.sav-col:hover { transform: translateY(-3px); box-shadow: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .enc-move { scroll-margin-top: 150px; }
 .enc-manner { margin: 10px 0 0; font-size: 13px; font-style: italic; letter-spacing: .02em; color: var(--pv, var(--gold)); opacity: .85; }
+/* Planet speech: one flowing talk; paragraphs rise into view as you scroll */
+.enc-speech { margin: 14px 0 4px; }
+.enc-p { margin: 0 0 16px; font-size: 17.5px; line-height: 1.75; opacity: 0; transform: translateY(14px); filter: blur(3px); transition: opacity .9s ease, transform .9s ease, filter .9s ease; }
+.enc-p[data-in] { opacity: 1; transform: none; filter: none; }
+.enc-first::first-letter { float: left; font-size: 3.1em; line-height: .9; padding: 4px 8px 0 0; font-weight: 700; color: var(--pv, var(--gold)); }
+.enc-sign { text-align: right; font-style: italic; color: var(--pv, var(--gold)); }
+.enc-sign::before { content: "— "; }
+@media (prefers-reduced-motion: reduce) { .enc-p { opacity: 1; transform: none; filter: none; transition: none; } }

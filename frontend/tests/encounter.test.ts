@@ -91,6 +91,18 @@ test("the same planet says different things to different people", () => {
   assert.match(b, /shield, not a storm/);
 });
 
+test("one continuous talk: the person's name, the planet's teaching, no section titles", () => {
+  const c = chart("1990-01-01T06:00:00", "Saturn", { into: 4 });
+  (c.natal as { name: string | null }).name = "Asha Rao";
+  const e = buildEncounter(EN, c, "Saturn", "main", null, NOW)!;
+  assert.ok(e.speech[0].startsWith("Asha. Sit. Be still."));
+  const text = encounterText(e);
+  assert.match(text, /I am the law that every action returns/);
+  assert.match(text, /Now let me open your ledger\. I took your years at/);
+  assert.doesNotMatch(text, /Hear me|Your years|What I want from you|Heed this|Now go\n/);
+  assert.ok(e.speech.every((p) => p.trim().length > 0));
+});
+
 test("Sade Sati phase and the planet's own coming move are spoken", () => {
   const ev = (title: string, type: string, days: number) => ({ id: title, type, title, summary: "", severity: 6, tags: [], exact_utc: new Date(NOW.getTime() + days * 86400_000).toISOString() });
   const c = chart("1980-06-01T06:00:00", "Venus", { sade: "Sade Sati – setting phase (3 of 3)", upcoming: [ev("Saturn enters Aries – your 10th house", "ingress", 20), ev("Saturn casts its 10th aspect on natal Jupiter (1° Leo)", "aspect", 90)] });
@@ -123,7 +135,7 @@ test("every voice holds the rules for every role, stage, area and answer", () =>
       assert.ok(e.movements.length >= 4, where);
       const d = c.transits.active_dasha;
       if (d.mahadasha.lord === planet || d.antardasha.lord === planet) assert.ok(e.movements.some((m) => m.kind === "years"), `timeline missing in ${where}`);
-      assert.ok(text.length > 350 && text.length < 3500, `length ${text.length} in ${where}`);
+      assert.ok(text.length > 600 && text.length < 4800, `length ${text.length} in ${where}`);
     }
   }
 });

@@ -46,6 +46,10 @@ export interface Kit {
   move: { ingress: (when: string, where: string) => string; station: (when: string) => string; contact: (when: string, natal: string) => string };
   practice: string;
   close: string;
+  /** The planet's core teaching: the law it stands for, told like a sage, so the talk carries real knowledge. */
+  wisdom: string;
+  /** Spoken links that carry the talk from one thought to the next. */
+  bridge: Record<"years" | "push" | "heed" | "go", string>;
 }
 export type Kits = Partial<Record<Graha, Kit>>;
 /** An age as spoken: a number of years, or "birth" for a period that was already running when the person was born. */
@@ -64,6 +68,8 @@ export interface Encounter {
   movements: Movement[];
   /** The astrology behind this message, for people who want it. */
   why: string[];
+  /** The whole talk as one flow of paragraphs, in speaking order. */
+  speech: string[];
 }
 
 /** What each planet's period is about, in plain words, when another planet mentions it. */
@@ -199,7 +205,8 @@ export function buildEncounter(
 
   // 1. The call
   const open = (role === "sadesati" && k.open.sadesati) || k.open[role === "sadesati" ? "sub" : role];
-  const call = `${open}\n\n${k.stage[stage]}`;
+  const name = data.natal.name?.trim().split(/\s+/)[0];
+  const call = `${name ? `${name}. ` : ""}${open}\n\n${k.stage[stage]}\n\n${k.wisdom}`;
 
   // 2. Your years: the timeline from this planet's point of view
   const years: string[] = [];
@@ -266,8 +273,14 @@ export function buildEncounter(
     { kind: "heed", title: "Heed this", text: heed.join("\n\n") },
     { kind: "go", title: "Now go", text: `${k.practice}\n\n${k.close}` },
   ];
-  return { planet, role, stage, area, age, manner: k.manner, sound: k.sound, movements, why };
+  // One continuous talk: each new thought opens with the planet's own spoken link.
+  const lead = (kind: MovementKind, text: string) => {
+    const b = kind === "years" || kind === "push" || kind === "heed" || kind === "go" ? k.bridge[kind] : "";
+    return b ? `${b} ${text}` : text;
+  };
+  const speech = movements.flatMap((m) => lead(m.kind, m.text).split("\n\n"));
+  return { planet, role, stage, area, age, manner: k.manner, sound: k.sound, movements, why, speech };
 }
 
 /** Plain text of an encounter, in speaking order (for captions, recording and tests). */
-export const encounterText = (e: Encounter) => e.movements.map((m) => m.text).join("\n\n");
+export const encounterText = (e: Encounter) => e.speech.join("\n\n");
