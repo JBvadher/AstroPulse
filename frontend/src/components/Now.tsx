@@ -74,7 +74,7 @@ export function Now({ data, chartId, chart, readOnly = false, depth = "standard"
 
       <div className="card planet-pick">
         <h3>Hear from every planet</h3>
-        <p className="muted small">Any of the nine can sit with you: a story from its own life, what it sees in yours, and what it asks of you.</p>
+        <p className="muted small">Any of the nine can speak to you, in its own voice, about your years, your life now and what it wants from you.</p>
         <div className="chips" role="group" aria-label="Choose a planet">
           {GRAHAS.map((g) => (
             <button key={g} type="button" className={`chip-btn ${pick === g ? "on" : ""}`} aria-pressed={pick === g} onClick={() => setPick(pick === g ? null : g)}>

@@ -1180,3 +1180,4 @@ button.sav-col:hover { transform: translateY(-3px); box-shadow: none; }
 .enc-voice-note { margin: 8px 0 0; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .enc-move { scroll-margin-top: 150px; }
+.enc-manner { margin: 10px 0 0; font-size: 13px; font-style: italic; letter-spacing: .02em; color: var(--pv, var(--gold)); opacity: .85; }

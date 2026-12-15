@@ -10,11 +10,7 @@ const ROLE_LINE: Record<Role, string> = {
   guest: "came because you called",
 };
 
-/**
- * A planet encounter (AP-22, D-021), read one movement at a time like a conversation, or all at once. Recorded voices
- * come once the owner has chosen a studio voice; until then the words are on screen only (the device voice was
- * rejected as too robotic).
- */
+/** A planet speaking to the person (AP-22, D-021), read one part at a time like a conversation, or all at once. */
 export function EncounterCard({ e, start = false }: { e: Encounter; start?: boolean }) {
   const v = VOICES[e.planet];
   const [step, setStep] = useState(start ? 0 : -1);
@@ -34,11 +30,12 @@ export function EncounterCard({ e, start = false }: { e: Encounter; start?: bool
           <p className="pv-now small">{v.sanskrit} {ROLE_LINE[e.role]}.</p>
         </div>
       </div>
+      <p className="enc-manner">{e.manner}</p>
       {step < 0 && !all ? (
         <>
-          <p className="enc-teaser">{e.movements[0].text}</p>
+          <p className="enc-teaser">{e.movements[0].text.split("\n\n")[0]}</p>
           <div className="enc-actions">
-            <button type="button" className="pv-play" onClick={() => setStep(0)}>Sit with {v.sanskrit}</button>
+            <button type="button" className="pv-play" onClick={() => setStep(0)}>Hear {v.sanskrit}</button>
             <button type="button" className="link" onClick={() => setAll(true)}>Read it all</button>
           </div>
         </>
@@ -66,7 +63,6 @@ export function EncounterCard({ e, start = false }: { e: Encounter; start?: bool
           </div>
         </>
       )}
-      <p className="small muted enc-voice-note">A recorded voice for {v.sanskrit} is being prepared.</p>
       <Collapse label="why this planet">
         {e.why.map((w) => <p key={w} className="small">{w}</p>)}
       </Collapse>
