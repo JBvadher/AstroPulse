@@ -135,3 +135,13 @@ The AP-10 answers belong to a chart (a person may keep charts for family members
 fixed choices only, and are never sent to model providers or shown in alert emails yet. Before the backend deploy they
 stay on the device for the signed-in account, cleared with the account's other device data (D-017). Alternative: store
 them per account rather than per chart. Reference: PR "Quick questions", AP-10.
+
+## D-020 · 2026-12-15 · How life-area strength is shown · PROPOSED
+AP-12 asks for transparent traditional indicators, not a destiny ranking, and qualitative labels where scoring is
+unsupported. Each house is labelled from four Parashari indicators counted whole-sign from the Lagna: Sarvashtakavarga
+bindus (30 or more supports, under 25 challenges; the transit tables already use these thresholds), the lord's dignity,
+the lord's house (angles and trines support; 6, 8 and 12 challenge unless the house is itself 6, 8 or 12), and occupants
+(natural benefics support; natural malefics challenge except in the upachaya houses 3, 6, 10 and 11). Net two or more
+either way gives "well supported" or "asks for more effort", otherwise "mixed". No number is shown as a score.
+Alternatives: Shadbala-based bhava bala (heavier, needs validation), or SAV alone (simpler but one-dimensional).
+Reference: PR "Life-area strengths".
