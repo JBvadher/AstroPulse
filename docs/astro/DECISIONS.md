@@ -129,3 +129,9 @@ ahead of the directive's phase order (phase 2 items and AP-20 are not finished).
 change, not a conflict: P0 work keeps priority whenever it comes up, and AP-12's consent rules are unchanged. Built in
 the browser where possible so it goes live without waiting for a backend deploy. The Now tab and planet lessons are free
 for everyone for now; which parts belong to Plus or Pro is the owner's call. Reference: PR "Now tab".
+
+## D-019 · 2026-12-15 · Where the quick answers live · PROPOSED
+The AP-10 answers belong to a chart (a person may keep charts for family members), are stored on the chart record from
+fixed choices only, and are never sent to model providers or shown in alert emails yet. Before the backend deploy they
+stay on the device for the signed-in account, cleared with the account's other device data (D-017). Alternative: store
+them per account rather than per chart. Reference: PR "Quick questions", AP-10.

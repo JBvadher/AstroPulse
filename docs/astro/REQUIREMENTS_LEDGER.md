@@ -268,10 +268,30 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
 - Status: REPORTED
 
 ### AP-10 — Minimal contextual onboarding
-- Severity: P1 · Phase: 3 · Feedback: 13
-- Status: REPORTED
+- Severity: P1 · Phase: 3 (owner marked "Start now" on 2026-12-15) · Feedback: 13
+- Status: IMPLEMENTED_UNVERIFIED (2026-12-15, PR "Quick questions")
 - Note: relationship and work answers are user-provided context, never chart-derived facts; they must not change any
   calculation.
+- Built: an optional "Make this more personal" card on the Now tab with quick choices: work (employed, own business or
+  self-employed, studying, looking for work, retired, other), relationships (single, in a relationship, married,
+  separated or divorced, widowed, prefer not to say), astrology familiarity (new, basics, knows it well) and what
+  matters now (career, money, love, health, family, learning). Every question can be skipped; "Skip for now" hides the
+  card for the browser session; answers can be edited from "Based on what you told us". The server stores them with
+  the chart through `PATCH /api/me/charts/{id}` (`context`, fixed choices only, owner only); until the backend deploy,
+  the site keeps them on the device for the signed-in account and removes them with the rest of the account's device
+  data. Effect: examples for the 10th, 7th and 11th houses follow work and relationship answers, matching themes move
+  up, "knows it well" opens the reasons by default, and each tailored theme says "You told us …" separately from the
+  chart facts. No gender, sexuality, relationship goal or income is asked or assumed.
+- Checklist:
+  - [x] Optional quick choices with skip and later editing. Evidence: Q-014.
+  - [x] Stored with fixed choices only, owner only, never changes the chart. Evidence:
+        `test_chart_context_is_optional_validated_and_private`.
+  - [x] User-provided facts labelled apart from chart facts. Evidence: Q-014.
+  - [ ] Live after the backend deploy (until then answers stay on the device).
+  - [ ] Use the answers in Career, Money and Love readings and in alert emails.
+  - [ ] Tests for changed and conflicting answers across devices.
+- History:
+  - 2026-12-15 REPORTED → IMPLEMENTED_UNVERIFIED · PR "Quick questions" · evidence: test above, Q-014 · limitations: backend not deployed; Now tab only.
 
 ### AP-11 — Practical paid value
 - Severity: P1 · Phase: 3 (owner marked "Start now" on 2026-12-15) · Feedback: 15, 17, 24

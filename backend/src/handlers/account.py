@@ -2,7 +2,8 @@
 
 GET    /api/me                       -> email, is_admin, charts
 GET    /api/me/charts/{id}           -> full blueprint for one chart
-PATCH  /api/me/charts/{id}           -> {name?, min_severity?, status?: active|paused, date?, time?, place?, latitude?, longitude?, ayanamsa?}
+PATCH  /api/me/charts/{id}           -> {name?, min_severity?, status?: active|paused, date?, time?, place?, latitude?, longitude?, ayanamsa?,
+                                         context?: {relationship?, work?, familiarity?, interests?: [...]} | null}
 DELETE /api/me/charts/{id}
 POST   /api/me/email/start {new_email}        -> emails a code to the new address
 POST   /api/me/email/verify {new_email, code} -> moves every chart to the new address
@@ -17,7 +18,40 @@ from . import activity, auth, common, plans
 from .charts import blueprint_response, natal_from_birth
 
 SUMMARY_FIELDS = ("user_id", "name", "birth", "status", "min_severity", "created_at", "confirmed_at",
-                  "last_alert_at", "alerts_sent")
+                  "last_alert_at", "alerts_sent", "context")
+
+# Optional context the person tells us about themselves (AP-10). It picks examples and hides advice that doesn't apply;
+# it never changes a calculation. Only these values are stored, so nothing free-form or sensitive slips in.
+CONTEXT_CHOICES = {
+    "relationship": {"single", "partnered", "married", "separated", "widowed", "private"},
+    "work": {"employed", "business", "studying", "seeking", "retired", "other"},
+    "familiarity": {"new", "some", "expert"},
+}
+INTERESTS = {"career", "money", "love", "health", "family", "learning"}
+
+
+def clean_context(raw) -> dict | None:
+    """The validated context, or None to clear it. Raises ValueError for anything outside the fixed choices."""
+    if raw is None or raw == {}:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("context must be an object")
+    out: dict = {}
+    for key, value in raw.items():
+        if key in CONTEXT_CHOICES:
+            if value in (None, ""):
+                continue
+            if value not in CONTEXT_CHOICES[key]:
+                raise ValueError(f"context.{key} must be one of {', '.join(sorted(CONTEXT_CHOICES[key]))}")
+            out[key] = value
+        elif key == "interests":
+            if not isinstance(value, list) or any(v not in INTERESTS for v in value):
+                raise ValueError(f"context.interests must be a list from {', '.join(sorted(INTERESTS))}")
+            if value:
+                out[key] = sorted(set(value))
+        else:
+            raise ValueError(f"unknown context field {key}")
+    return out or None
 
 
 def charts_for(email: str) -> list[dict]:
@@ -144,6 +178,14 @@ def _update_chart(chart: dict, event: dict, email: str, ip: str):
         # Switching alerts off is an opt-out we keep: buying a plan later must not switch them back on by itself.
         sets.append("alerts_opt_out = :o")
         vals[":o"] = data["status"] == "paused"
+    if "context" in data:
+        try:
+            ctx = clean_context(data["context"])
+        except ValueError as exc:
+            return common.response(400, {"error": str(exc)})
+        sets.append("#ctx = :ctx")
+        names["#ctx"] = "context"
+        vals[":ctx"] = ctx
     birth_keys = {"date", "time", "place", "latitude", "longitude", "ayanamsa", "timezone"}
     if birth_keys & set(data):
         merged = {**{k: v for k, v in chart["birth"].items()}, **{k: data[k] for k in birth_keys & set(data)}}

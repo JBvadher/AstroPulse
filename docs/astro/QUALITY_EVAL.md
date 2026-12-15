@@ -165,3 +165,13 @@ CI runs the first four on every pull request and on `main` (`.github/workflows/c
 - Text reviewed against directive section 0 and AP-17: tendencies, not fixed traits; no profession presented as
   destined; no "unlucky number" fear; habits are everyday suggestions, not medical advice.
 - Limits: no automated test; texts are our own and not yet tied to cited sources (G-3).
+
+## Q-014 · 2026-12-15 · Quick questions (AP-10)
+- `python -m pytest`: all backend tests pass, including the new `test_chart_context_is_optional_validated_and_private`
+  (fixed choices only, duplicates removed, skipped answers left out, unknown fields and values refused, another account
+  gets 404, the stored chart calculation is unchanged, clearing removes it). `cfn-lint template.yaml` clean (no new
+  table or permission). `npm run build` passes; `npm run e2e` 40 of 40.
+- Browser check (emulated iPhone 12 Mini, mocked API, made-up fixture): the card shows on the Now tab; choosing "Own
+  business", "Married", "New to astrology" and "Money" then Save shows "Based on what you told us: …" with Edit, and the
+  7th-house theme switches to spouse wording; no overflow, no page errors.
+- Limits: the deployed backend does not accept `context` yet, so answers stay on the device until the deploy.

@@ -1,5 +1,5 @@
 import { CSSProperties, ReactNode, Suspense, lazy, useMemo, useRef, useState } from "react";
-import { Blueprint, EventAnalysis } from "../lib/api";
+import { Blueprint, ChartSummary, EventAnalysis } from "../lib/api";
 import { Insight, insights, periodGuide, welcome } from "../lib/insights";
 import { Ashtakavarga } from "./Ashtakavarga";
 import { ChartStyle, Kundli, TransitKundli } from "./Kundli";
@@ -30,8 +30,10 @@ const fmt = (iso: string, tz: string) =>
   new Date(iso).toLocaleString(undefined, { timeZone: tz, dateStyle: "medium", timeStyle: "short" });
 const DASHA_LABEL: Record<string, string> = { mahadasha: "Mahadasha", antardasha: "Antardasha", pratyantardasha: "Pratyantar" };
 
-export function Results({ data, greet = false, actions, chartId, readOnly = false }: {
+export function Results({ data, greet = false, actions, chartId, chart, readOnly = false }: {
   data: Blueprint; greet?: boolean; actions?: ReactNode; chartId?: string;
+  /** The saved chart being shown, for what the person told us about themselves (AP-10). */
+  chart?: ChartSummary;
   /** An admin's read-only look at someone's chart: no chat and no alert controls. */
   readOnly?: boolean;
 }) {
@@ -87,7 +89,7 @@ export function Results({ data, greet = false, actions, chartId, readOnly = fals
       </div>
 
       <div ref={panel} role="tabpanel" tabIndex={-1} className="tab-panel" aria-label={tabs.find((t) => t.id === tab)?.label}>
-      {tab === "now" && <Now data={data} />}
+      {tab === "now" && <Now data={data} chartId={chartId} chart={chart} readOnly={readOnly} />}
       {tab === "numbers" && <Suspense fallback={<p className="muted center">Counting your numbers…</p>}><Numerology date={natal.birth.local_iso.slice(0, 10)} name={natal.name} paid={paid} /></Suspense>}
       {tab === "ask" && <AskChat data={data} chartId={chartId ?? (data as Blueprint & { chart?: { user_id: string } }).chart?.user_id} />}
       {(tab === "career" || tab === "money" || tab === "love") && <LifeArea key={tab} data={data} kind={tab} paid={paid} />}

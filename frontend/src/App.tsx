@@ -285,7 +285,8 @@ function Home({ signedIn, formOpen, setFormOpen, cta }: { signedIn: string | nul
       {notice && data && <div className="notice">{notice}</div>}
       {data && source && (
         <Results key={`results:${signedIn ?? ""}`} data={data} greet readOnly={source.kind === "preview" && !!source.label}
-          chartId={source.kind === "saved" ? source.chart.user_id : undefined} actions={
+          chartId={source.kind === "saved" ? source.chart.user_id : undefined}
+          chart={source.kind === "saved" ? source.chart : undefined} actions={
           <AlertsCard source={source} saved={saved} onOpen={(c) => openSaved(c)}
             onSaved={(c) => {
               if (c) { setSource({ kind: "saved", chart: c }); setNotice(null); if (data) cacheChart(account.current, { kind: "saved", chart: c }, data); }

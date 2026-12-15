@@ -136,6 +136,8 @@ export const logout = async () => {
 export interface ChartSummary {
   user_id: string; name?: string; status: string; min_severity?: number; created_at?: string; confirmed_at?: string;
   last_alert_at?: string; alerts_sent?: number; lagna?: string; moon?: string;
+  /** What the person told us about themselves (AP-10); sent by servers deployed after 2026-12-15. */
+  context?: import("./context").Context | null;
   birth: { date: string; time: string; place?: string; latitude: number | string; longitude: number | string; timezone?: string; ayanamsa?: string; name?: string };
 }
 export interface Plan {
@@ -194,6 +196,7 @@ export function forgetAccount(email: string | null | undefined) {
   if (!email) return;
   try {
     localStorage.removeItem(birthKey(email)); localStorage.removeItem(chartKey(email));
+    localStorage.removeItem(`astropulse.context:${email.toLowerCase()}`); // AP-10 answers kept here until the server takes them
     localStorage.removeItem("astropulse.chatJob"); // a question still being answered belongs to the account that asked it
   } catch { /* private mode */ }
 }

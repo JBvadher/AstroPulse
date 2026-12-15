@@ -1129,3 +1129,9 @@ button.sav-col:hover { transform: translateY(-3px); box-shadow: none; }
   .planet-voice blockquote p { font-size: 15px; }
 }
 .pv-anchor { scroll-margin-top: 150px; }
+/* ---------- quick questions (AP-10) ---------- */
+.ctx-q { border: 0; margin: 12px 0 0; padding: 0; }
+.ctx-q legend { font: 600 13px var(--font); color: var(--ink); margin-bottom: 8px; padding: 0; }
+.ctx-q .chip-btn { font-size: 13px; padding: 7px 12px; min-height: 40px; }
+.ctx-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
+.now-told { margin: 8px 0 0; }
