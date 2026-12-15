@@ -213,3 +213,15 @@ CI runs the first four on every pull request and on `main` (`.github/workflows/c
 - The device read-aloud from Q-017 is removed (owner rejected it). Recorded studio voices wait for the owner's voice
   choice. Not yet reviewed by the owner or by someone versed in Jyotish.
 
+## Q-019 · 2026-12-15 · Planet voices rewritten about the user's life (AP-22, D-021)
+- `npm test` 6 of 6: age and stage; visitor order (Sade Sati first, none once it ends); the main-period voice speaks
+  the made-up person's own ages ("I took command of your years at 34. I hold them until you are 41.", "Before me, Moon
+  held your years from 24 to 34") and the inside and next stretches; two made-up people hear different Mars text;
+  Sade Sati phase and the planet's own move within 75 days are spoken, later moves are not; and for 9 planets x 4 roles
+  x 4 stages x 6 areas x 2 period set-ups with rotating work, relationship and strength answers (1,728 cases) the
+  spoken text has no chart jargon, guarantees or fear words, no "undefined", and a timeline whenever the planet runs a
+  period.
+- Read through for the two e2e fixtures (Saturn in Sade Sati and main period, Rahu sub-period, Mars sub-period, Rahu
+  main period); a period that began before birth is spoken as "from birth". `npm run build`, `npm run e2e` 40 of 40,
+  phone-size check without overflow or page errors.
+

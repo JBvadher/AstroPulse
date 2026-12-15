@@ -1,78 +1,94 @@
 /**
- * Planet encounters (AP-22, DECISIONS D-021). Each planet that is active for a person speaks to them in five movements:
- * arrival, recognition of their life stage and current chapter, a story from its own life, the teaching, and a farewell.
- * The chart only decides which planet comes, in which role, and which life area it speaks to; the spoken words never
- * mention houses, signs, degrees or periods. Those reasons stay in `why`, shown on request.
+ * Planets speaking to you (AP-22, DECISIONS D-021, owner feedback 2026-12-15): each planet that is active for a person
+ * speaks directly to them, in its own voice and energy, about THEIR life: the years it rules for them (with ages), the
+ * period before and the one coming next, Sade Sati, its own moves in the coming weeks, the life area it works on, their
+ * stage of life, and what they told us about work and relationships. The spoken words never mention houses, signs or
+ * degrees; those reasons stay in `why`.
  *
- * Scripts are fixed text (one file per language) so they can be recorded once with a studio voice and served as static
- * audio: no per-listen cost and nothing about the person is sent anywhere.
+ * Nothing is claimed to have happened: past periods are described by what such years tend to bring.
  */
 import { Blueprint } from "./api";
-import { Context, Interest } from "./context";
+import { Context, Interest, Relationship, Work } from "./context";
 import { Graha } from "./planetVoice";
 
 export type Stage = "student" | "builder" | "householder" | "elder";
 export type Area = "work" | "money" | "love" | "home" | "health" | "inner";
 export type Role = "main" | "sub" | "sadesati" | "guest";
+export type Tense = "past" | "now" | "future";
 export const STAGES: Stage[] = ["student", "builder", "householder", "elder"];
 export const AREAS: Area[] = ["work", "money", "love", "home", "health", "inner"];
 export const ROLES: Role[] = ["main", "sub", "sadesati", "guest"];
 
-export interface Story {
-  id: string;
-  title: string;
-  /** Told by the planet as its own memory. Paragraphs separated by a blank line. */
-  text: string;
-  /** What the story teaches, in the planet's voice. */
-  lesson: string;
-  /** Where the story comes from, labelled honestly (Purana, epic, or folk tradition). */
-  source: string;
-  /** Life areas this story speaks to best; the first story is the default. */
-  fits: Area[];
-}
-
-export interface Script {
-  /** Ambient sound bed id (see the player). */
+/** One planet's voice: every line is written in its own energy and spoken to the person. */
+export interface Kit {
+  /** How the voice sounds, shown above the words. */
+  manner: string;
   sound: string;
-  /** Opening lines by role. Roles without text fall back to "sub". */
-  arrival: Partial<Record<Role, string>> & { sub: string; guest: string };
-  /** What the planet recognises in someone at this stage of life. */
+  open: Record<"main" | "sub" | "guest", string> & { sadesati?: string };
   stage: Record<Stage, string>;
-  /** What the planet sees as the current chapter. */
+  /** Its own years in the person's life, with ages. */
+  years: (tense: Tense, from: Age, to: Age) => string;
+  /** It runs the main period and another planet runs the current stretch inside it. */
+  inside: (lord: string, essence: string, until: string) => string;
+  /** It runs the current stretch inside another planet's main period. */
+  sub: (until: string, mainLord: string, mainEssence: string) => string;
+  /** The main period before the current one. */
+  before: (lord: string, essence: string, from: Age, to: Age) => string;
+  /** The stretch that comes next. */
+  next: (lord: string, essence: string, when: string) => string;
+  strong?: string;
+  weak?: string;
+  sadesati?: Record<"rising" | "peak" | "setting", string>;
   area: Record<Area, string>;
-  stories: Story[];
-  /** What it asks of you, by life area. */
-  ask: Record<Area, string>;
-  /** One line tuned to the stage of life. */
-  stageAsk: Record<Stage, string>;
-  question: string;
+  warn: Record<Area, string>;
+  work: Record<Exclude<Work, "other">, string>;
+  bond: Record<"single" | "together" | "apart", string>;
+  move: { ingress: (when: string, where: string) => string; station: (when: string) => string; contact: (when: string, natal: string) => string };
   practice: string;
-  goodbye: string;
+  close: string;
 }
+export type Kits = Partial<Record<Graha, Kit>>;
+/** An age as spoken: a number of years, or "birth" for a period that was already running when the person was born. */
+export type Age = number | "birth";
 
-export type Scripts = Partial<Record<Graha, Script>>;
-
-export type MovementKind = "arrival" | "recognition" | "story" | "teaching" | "farewell";
+export type MovementKind = "call" | "years" | "push" | "heed" | "go";
 export interface Movement { kind: MovementKind; title: string; text: string }
 export interface Encounter {
   planet: Graha;
   role: Role;
   stage: Stage;
   area: Area;
+  age: number;
+  manner: string;
   sound: string;
-  storyId: string;
   movements: Movement[];
-  /** The astrology and the sources behind this encounter, for people who want them. */
+  /** The astrology behind this message, for people who want it. */
   why: string[];
 }
 
-const YEAR = 365.2425 * 86400_000;
+/** What each planet's period is about, in plain words, when another planet mentions it. */
+export const ESSENCE: Record<string, string> = {
+  Sun: "authority, recognition and your own direction",
+  Moon: "feelings, home and the tides of the mind",
+  Mars: "drive, courage and conflict",
+  Mercury: "words, deals, skills and learning",
+  Jupiter: "growth, teachers, children and faith",
+  Venus: "love, comfort, art and beauty",
+  Saturn: "duty, slow work and responsibility",
+  Rahu: "hunger, ambition and sudden change",
+  Ketu: "letting go, inner work and detachment",
+};
 
-/** Age in whole years from the birth's local date. */
+const YEAR = 365.2425 * 86400_000;
+const DAY = 86400_000;
+
 export function ageAt(birthIso: string, now = new Date()): number {
   const b = new Date(birthIso.slice(0, 10) + "T00:00:00Z");
   return Math.floor((now.getTime() - b.getTime()) / YEAR);
 }
+const ageOn = (birthIso: string, iso: string) => Math.max(0, ageAt(birthIso, new Date(iso)));
+/** Start ages are spoken as "birth" when the period began before the person was born. */
+const fromAge = (birthIso: string, iso: string): Age => (iso <= birthIso.slice(0, 10) ? "birth" : ageOn(birthIso, iso));
 
 /** Life stage from age, nudged by what the person told us (a 28-year-old student is still a student). */
 export function stageFor(age: number, ctx?: Context | null): Stage {
@@ -89,6 +105,13 @@ export const HOUSE_AREA: Record<number, Area> = {
   1: "health", 2: "money", 3: "work", 4: "home", 5: "inner", 6: "health",
   7: "love", 8: "inner", 9: "inner", 10: "work", 11: "money", 12: "inner",
 };
+/** How a house is spoken of when a planet moves into it. */
+const HOUSE_PLAIN: Record<number, string> = {
+  1: "you yourself, your body and your direction", 2: "your money, your family and your words", 3: "your effort, your skills and your courage",
+  4: "your home and your peace of mind", 5: "your ideas, your children and your studies", 6: "your daily work, your health and your rivals",
+  7: "your partner and your partnerships", 8: "change, shared money and what lies hidden", 9: "your luck, your teachers and your beliefs",
+  10: "your work and your name in the world", 11: "your income, your friends and your wishes", 12: "rest, expenses and letting go",
+};
 const INTEREST_AREA: Record<Interest, Area> = {
   career: "work", money: "money", love: "love", health: "health", family: "home", learning: "inner",
 };
@@ -96,6 +119,10 @@ const AREA_WORDS: Record<Area, string> = {
   work: "work and standing", money: "money and security", love: "love and partnership", home: "home and family",
   health: "health and energy", inner: "inner life and learning",
 };
+const BOND: Partial<Record<Relationship, "single" | "together" | "apart">> = {
+  single: "single", partnered: "together", married: "together", separated: "apart", widowed: "apart",
+};
+const STRONG = new Set(["exalted", "own", "moolatrikona"]);
 
 function housesOf(data: Blueprint, p: string): number[] {
   const n = data.natal;
@@ -104,7 +131,7 @@ function housesOf(data: Blueprint, p: string): number[] {
   return Array.from(new Set([placed, ...owned].filter((h): h is number => !!h)));
 }
 
-/** The life area the planet speaks to: the houses it occupies and rules, preferring what the person cares about. */
+/** The life area the planet works on: the houses it occupies and rules, preferring what the person cares about. */
 export function areaFor(data: Blueprint, p: Graha, ctx?: Context | null): { area: Area; houses: number[] } {
   const houses = housesOf(data, p);
   const areas = houses.map((h) => HOUSE_AREA[h]);
@@ -120,48 +147,126 @@ export function visitors(data: Blueprint): { planet: Graha; role: Role }[] {
   const add = (p: string | undefined, role: Role) => {
     if (p && !out.some((x) => x.planet === p)) out.push({ planet: p as Graha, role });
   };
-  if (data.transits.sade_sati) add("Saturn", "sadesati");
+  if (data.transits.sade_sati?.phase && !/ends/i.test(data.transits.sade_sati.phase)) add("Saturn", "sadesati");
   add(d.antardasha?.lord, "sub");
   add(d.mahadasha?.lord, "main");
   return out;
 }
 
+const month = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
+const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const ord = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th"}`;
 
+/** The planet's own move in the coming weeks, if the transit scanner found one. */
+function nextMove(data: Blueprint, p: Graha, kit: Kit, now: Date): { text: string; why: string } | null {
+  const t = now.getTime();
+  const e = data.upcoming
+    .filter((x) => x.title.startsWith(`${p} `) && ["ingress", "station", "conjunction", "aspect"].includes(x.type))
+    .filter((x) => { const at = new Date(x.exact_utc).getTime(); return at >= t - DAY && at - t <= 75 * DAY; })
+    .sort((a, b) => a.exact_utc.localeCompare(b.exact_utc))[0];
+  if (!e) return null;
+  const when = day(e.exact_utc);
+  let text = "";
+  if (e.type === "ingress") {
+    const h = Number(/your (\d+)(st|nd|rd|th) house/.exec(e.title)?.[1]);
+    if (!h || !HOUSE_PLAIN[h]) return null;
+    text = kit.move.ingress(when, HOUSE_PLAIN[h]);
+  } else if (e.type === "station") text = kit.move.station(when);
+  else {
+    const natal = /natal (\w+)/.exec(e.title)?.[1];
+    if (!natal) return null;
+    text = kit.move.contact(when, natal === p ? "I myself" : natal);
+  }
+  return { text, why: `${e.title} (${e.exact_utc.slice(0, 10)}).` };
+}
+
 export function buildEncounter(
-  scripts: Scripts, data: Blueprint, planet: Graha, role: Role, ctx?: Context | null, now = new Date(),
+  kits: Kits, data: Blueprint, planet: Graha, role: Role, ctx?: Context | null, now = new Date(),
 ): Encounter | null {
-  const s = scripts[planet];
-  if (!s) return null;
-  const age = ageAt(data.natal.birth.local_iso, now);
+  const k = kits[planet];
+  if (!k) return null;
+  const birth = data.natal.birth.local_iso;
+  const age = ageAt(birth, now);
   const stage = stageFor(age, ctx);
   const { area, houses } = areaFor(data, planet, ctx);
-  const story = s.stories.find((x) => x.fits.includes(area)) ?? s.stories[0];
-  const arrival = s.arrival[role] ?? s.arrival.sub;
-  const movements: Movement[] = [
-    { kind: "arrival", title: "Arrival", text: arrival },
-    { kind: "recognition", title: "What I see", text: `${s.stage[stage]}\n\n${s.area[area]}` },
-    { kind: "story", title: story.title, text: story.text },
-    { kind: "teaching", title: "What I ask of you", text: `${story.lesson}\n\n${s.ask[area]} ${s.stageAsk[stage]}` },
-    { kind: "farewell", title: "Before I go", text: `${s.question}\n\n${s.practice}\n\n${s.goodbye}` },
-  ];
   const d = data.transits.active_dasha;
-  const roleWhy: Record<Role, string> = {
-    main: `${planet} runs your main period (Mahadasha)${d.mahadasha ? ` until ${d.mahadasha.end.slice(0, 10)}` : ""}.`,
-    sub: `${planet} runs your current sub-period (Antardasha)${d.antardasha ? ` until ${d.antardasha.end.slice(0, 10)}` : ""}.`,
-    sadesati: `Saturn is passing near your natal Moon (Sade Sati${data.transits.sade_sati ? `, ${data.transits.sade_sati.phase}` : ""}).`,
-    guest: `You chose to hear from ${planet}.`,
-  };
-  const why = [
-    roleWhy[role],
+  const md = d.mahadasha, ad = d.antardasha;
+  const mds = data.natal.dashas?.mahadashas ?? [];
+  const t = now.toISOString();
+  const curIdx = mds.findIndex((m) => m.start <= t && t < m.end);
+  const cur = mds[curIdx];
+  const why: string[] = [];
+
+  // 1. The call
+  const open = (role === "sadesati" && k.open.sadesati) || k.open[role === "sadesati" ? "sub" : role];
+  const call = `${open}\n\n${k.stage[stage]}`;
+
+  // 2. Your years: the timeline from this planet's point of view
+  const years: string[] = [];
+  const own = mds.find((m) => m.lord === planet && ageOn(birth, m.end) > 0 && ageOn(birth, m.start) < 100);
+  if (md?.lord === planet && cur) {
+    years.push(k.years("now", fromAge(birth, cur.start), ageOn(birth, cur.end)));
+    const prev = mds[curIdx - 1];
+    if (prev && ageOn(birth, prev.end) > 0) years.push(k.before(prev.lord, ESSENCE[prev.lord], fromAge(birth, prev.start), ageOn(birth, prev.end)));
+    if (ad && ad.lord !== planet) years.push(k.inside(ad.lord, ESSENCE[ad.lord], month(ad.end)));
+    why.push(`${planet} Mahadasha from ${cur.start.slice(0, 10)} to ${cur.end.slice(0, 10)} (age ${ageOn(birth, cur.start)} to ${ageOn(birth, cur.end)})${prev ? `, after ${prev.lord} Mahadasha` : ""}.`);
+  } else if (ad?.lord === planet && md) {
+    years.push(k.sub(month(ad.end), md.lord, ESSENCE[md.lord]));
+    why.push(`${planet} Antardasha within ${md.lord} Mahadasha, until ${ad.end.slice(0, 10)}.`);
+    if (own && own !== cur) {
+      const tense: Tense = own.end <= t ? "past" : "future";
+      years.push(k.years(tense, fromAge(birth, own.start), ageOn(birth, own.end)));
+    }
+  } else if (own) {
+    const tense: Tense = own.end <= t ? "past" : own.start > t ? "future" : "now";
+    years.push(k.years(tense, fromAge(birth, own.start), ageOn(birth, own.end)));
+    why.push(`${planet} Mahadasha: ${own.start.slice(0, 10)} to ${own.end.slice(0, 10)} (age ${ageOn(birth, own.start)} to ${ageOn(birth, own.end)}).`);
+  }
+  if (planet === "Saturn" && k.sadesati && data.transits.sade_sati?.phase) {
+    const ph = data.transits.sade_sati.phase.toLowerCase();
+    const key = ph.includes("rising") ? "rising" : ph.includes("peak") ? "peak" : ph.includes("setting") ? "setting" : null;
+    if (key) { years.push(k.sadesati[key]); why.push(`${data.transits.sade_sati.phase}.`); }
+  }
+  // the next stretch, if this planet runs the current main period or sub-period
+  if ((md?.lord === planet || ad?.lord === planet) && cur && ad) {
+    const subs = cur.sub ?? [];
+    const i = subs.findIndex((s) => s.start <= t && t < s.end);
+    const nx = i >= 0 ? subs[i + 1] : undefined;
+    const after = nx ?? mds[curIdx + 1];
+    if (after && after.lord !== planet) years.push(k.next(after.lord, ESSENCE[after.lord], month(after.start)));
+    else if (after && nx && subs[i + 2]) years.push(k.next(subs[i + 2].lord, ESSENCE[subs[i + 2].lord], month(subs[i + 2].start)));
+  }
+
+  // 3. What it wants from you
+  const pl = data.natal.planets[planet];
+  const push: string[] = [];
+  if (pl && STRONG.has(pl.dignity) && k.strong) { push.push(k.strong); why.push(`${planet} is ${pl.dignity} at birth.`); }
+  else if (pl && pl.dignity === "debilitated" && k.weak) { push.push(k.weak); why.push(`${planet} is debilitated at birth${pl.neechabhanga?.length ? " (with cancellation)" : ""}.`); }
+  push.push(k.area[area]);
+  if (ctx?.work && ctx.work !== "other") push.push(k.work[ctx.work]);
+  const bond = ctx?.relationship ? BOND[ctx.relationship] : undefined;
+  if (bond && (area === "love" || area === "home" || ctx?.interests?.includes("love"))) push.push(k.bond[bond]);
+
+  // 4. Heed this, and its own next move
+  const heed = [k.warn[area]];
+  const mv = nextMove(data, planet, k, now);
+  if (mv) { heed.push(mv.text); why.push(mv.why); }
+
+  why.push(
     houses.length
-      ? `It occupies or rules your ${houses.map(ord).join(" and ")} house${houses.length > 1 ? "s" : ""}, read here as ${AREA_WORDS[area]}.`
-      : `It is read here through ${AREA_WORDS[area]}.`,
-    `Spoken to someone in the "${stage}" stage of life (from your age${ctx?.work ? " and what you told us" : ""}).`,
-    `Story: ${story.source}.`,
-    "Traditional symbolism, offered for reflection; it does not predict events.",
+      ? `${planet} occupies or rules your ${houses.map(ord).join(" and ")} house${houses.length > 1 ? "s" : ""}, read here as ${AREA_WORDS[area]}.`
+      : `Read here through ${AREA_WORDS[area]}.`,
+    `Spoken to someone aged ${age} (${stage} stage)${ctx?.work || ctx?.relationship ? ", using what you told us" : ""}.`,
+    "Traditional symbolism in the planet's own voice, offered for reflection. It does not predict events.",
+  );
+  const movements: Movement[] = [
+    { kind: "call", title: "Hear me", text: call },
+    ...(years.length ? [{ kind: "years" as const, title: "Your years", text: years.join("\n\n") }] : []),
+    { kind: "push", title: "What I want from you", text: push.join("\n\n") },
+    { kind: "heed", title: "Heed this", text: heed.join("\n\n") },
+    { kind: "go", title: "Now go", text: `${k.practice}\n\n${k.close}` },
   ];
-  return { planet, role, stage, area, sound: s.sound, storyId: story.id, movements, why };
+  return { planet, role, stage, area, age, manner: k.manner, sound: k.sound, movements, why };
 }
 
 /** Plain text of an encounter, in speaking order (for captions, recording and tests). */

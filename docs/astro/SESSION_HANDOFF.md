@@ -43,8 +43,9 @@ before trusting it.
 
 ## Next actions (in order)
 
-0. AP-22 encounters (owner priority): English scripts, engine, tests (`npm test`) and the encounter card are built
-   (PR "Planet encounters"). Next: owner's tone check, Hindi scripts (`encounters/hi.ts` + a language switch), the
+0. AP-22 encounters (owner priority): rewritten after the owner's second feedback as the planets speaking about the
+   user's own life and timeline (PR "Planet voices about your life"); voices paused by the owner. Before that,
+   English scripts, engine, tests (`npm test`) and the encounter card were built (PR "Planet encounters"). Next: owner's tone check, Hindi scripts (`encounters/hi.ts` + a language switch), the
    listening test, a render script that turns every segment into audio on the owner's Mac (key in Terminal only), and
    audio playback with captions and ambient sound. Cost answer given: no monthly cost, one-time recording about $22.
 1. AP-15 policy pages, drafted for the owner's approval (P0/P1).

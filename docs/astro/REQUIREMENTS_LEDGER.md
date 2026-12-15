@@ -502,7 +502,13 @@ Research for phase 4 (sources, model candidates, costs) may run alongside phases
         `frontend/src/lib/encounter.ts` (engine), `frontend/src/lib/encounters/en.ts` (scripts),
         `frontend/src/components/Encounter.tsx` (shown one movement at a time on the Now tab). Evidence: Q-018.
         Device read-aloud (Q-017) removed.
-  - [ ] Owner's tone check on the English scripts, then Hindi scripts (owner chose English and Hindi, 2026-12-15).
+  - [x] Owner feedback 2026-12-15 14:04Z: less about the planet's own life, more about the user's life, in the planet's
+        own commanding energy, dynamic per user (dasha timing, past periods, age, life phase). Voices paused by the owner.
+        Rewritten: each planet speaks in second person from its own voice kit; the engine adds the person's own period
+        timeline (ages, the period before, the stretch inside it, the next stretch), Sade Sati phase, the planet's own
+        move in the next 75 days, strength at birth, life area, life stage, and work and relationship answers. Myths
+        removed from the spoken text. Evidence: Q-019.
+  - [ ] Owner's tone check on the rewrite, then Hindi (owner chose English and Hindi, 2026-12-15).
   - [ ] Studio voice chosen by the owner after a listening test; audio rendered once and played with captions.
   - [ ] Owner listens on their phone and accepts.
   - [ ] Human review of the voices by someone versed in Jyotish (KNOWLEDGE_REGISTRY gap G-7).
