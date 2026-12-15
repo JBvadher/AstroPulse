@@ -28,7 +28,7 @@ before trusting it.
 ## Tests actually run
 
 `python -m pytest` (all pass), `cfn-lint template.yaml` (clean), `npm run build`, `npm run e2e` (40 of 40),
-`python scripts/check_ledger.py`; lab browser checks on an emulated iPhone 12 Mini with the made-up fixtures
+`npm test` (encounter rules), `python scripts/check_ledger.py`; lab browser checks on an emulated iPhone 12 Mini with the made-up fixtures
 (QUALITY_EVAL Q-012 to Q-016). CI green on each PR before merge.
 
 ## Waiting on the owner
@@ -43,8 +43,10 @@ before trusting it.
 
 ## Next actions (in order)
 
-0. AP-22 encounters (owner priority): write all nine scripts in the D-021 form, the script engine with age-band tests,
-   then the listening test, one-time render on the owner's Mac and the encounter player. Replace the PR #32 device voice.
+0. AP-22 encounters (owner priority): English scripts, engine, tests (`npm test`) and the encounter card are built
+   (PR "Planet encounters"). Next: owner's tone check, Hindi scripts (`encounters/hi.ts` + a language switch), the
+   listening test, a render script that turns every segment into audio on the owner's Mac (key in Terminal only), and
+   audio playback with captions and ambient sound. Cost answer given: no monthly cost, one-time recording about $22.
 1. AP-15 policy pages, drafted for the owner's approval (P0/P1).
 2. AP-11 and AP-05 on the Career, Money, Love and Numerology tabs (layered cards, depth-aware), and AP-10 answers used
    there and in alert emails (backend, needs a deploy).

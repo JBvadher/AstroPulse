@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "e2e": "node e2e/accounts.e2e.mjs"
+    "e2e": "node e2e/accounts.e2e.mjs",
+    "test": "node scripts/unit.mjs"
   },
   "dependencies": {
     "@types/three": "^0.170.0",

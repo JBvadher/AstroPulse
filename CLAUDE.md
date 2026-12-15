@@ -27,7 +27,7 @@ instructions conflict, stop that piece of work and record the conflict there; ne
   add the permission to `backend/template.yaml` and a row to `REQUIRED` in `backend/tests/test_template_permissions.py`.
 - P0 fixes need regression tests. Astrology text must follow directive section 0: no invented observations,
   surveillance claims, guarantees or fear.
-- Checks to run: `cd backend && python -m pytest && cfn-lint template.yaml`, `cd frontend && npm run build`,
+- Checks to run: `cd backend && python -m pytest && cfn-lint template.yaml`, `cd frontend && npm run build && npm test`,
   `cd frontend && npm run e2e` (browser test for account isolation; needs Python with `backend/src/requirements.txt`
   and Playwright's Chromium) and `python scripts/check_ledger.py` from the repository root. CI runs all four. Any
   change to sessions, login, logout or what the browser stores must keep `npm run e2e` passing.

@@ -1167,3 +1167,16 @@ button.sav-col:hover { transform: translateY(-3px); box-shadow: none; }
 @media (prefers-reduced-motion: reduce) { .pv-play.on { animation: none; } }
 .pv-sound { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; }
 .pv-sound input { width: 18px; height: 18px; accent-color: var(--accent); }
+
+/* Planet encounters (AP-22, D-021) */
+.encounter .enc-teaser { font-size: 17px; line-height: 1.65; margin: 14px 0 10px; font-style: italic; }
+.enc-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin: 12px 0 4px; }
+.enc-steps { display: flex; gap: 6px; list-style: none; padding: 0; margin: 14px 0 4px; }
+.enc-steps li { flex: 1; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .14); }
+.enc-steps li.on { background: var(--pv, var(--gold)); }
+.enc-move h4 { margin: 16px 0 4px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--pv, var(--gold)); }
+.enc-move p { margin: 8px 0; font-size: 17px; line-height: 1.7; }
+.enc-farewell p:first-of-type { font-weight: 600; }
+.enc-voice-note { margin: 8px 0 0; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.enc-move { scroll-margin-top: 150px; }
