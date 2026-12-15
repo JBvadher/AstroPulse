@@ -12,7 +12,7 @@ reliability notes · ingestion version. Unknown fields say "to verify", never a 
 3) reputable scholarship; 4) documented practitioner interpretations; 5) low-confidence web material, excluded or
 clearly marked. Schools are never silently merged; contradictions are recorded in section C.
 
-Last updated: 2026-12-14. Ingestion version: none yet (no corpus has been ingested).
+Last updated: 2026-12-15. Ingestion version: none yet (no corpus has been ingested).
 
 ## A. In use today
 
@@ -24,6 +24,7 @@ Last updated: 2026-12-14. Ingestion version: none yet (no corpus has been ingest
 | S-004 | Classical rules written into the engine from general knowledge | Dignities, functional nature, yogas, Ashtakavarga, Vimshottari, Gochara with Vedha, Tara Bala, Murti Nirnaya, Sade Sati, KP star and sub lords, career rules (10th from Lagna and Moon in D9, Amatyakaraka, D10, KP 10th cusp), marriage and money rules | Code in `backend/src/engine`, `frontend/src/lib` | Methods are not copyrightable; no text was copied | No chapter or verse citations, no school labels per rule, no human review recorded (gaps G-1, G-5, G-7) |
 | S-005 | Chaldean numerology conventions | Mulank (day of birth), Bhagyank (full date), name number, personal year | `frontend/src/lib/numerology.ts`, `numeroText.ts` | Own text | Conventions and planetary associations are not sourced yet (gap G-3, AP-17) |
 | S-006 | Published birth data of public figures | Reference test charts (Indira Gandhi, Swami Vivekananda) | `backend/tests/test_natal.py` | Facts | Test comments say "widely published" without a specific source or reliability rating (gap G-4) |
+| S-007 | Brihat Parashara Hora Shastra ch. 3 vv. 12-15 and 22 (planet roles, royal ranks, gunas); Phaladeepika (Mantreswara) ch. 2 (significations); the maxim "Rahu acts like Saturn, Ketu like Mars" | Planet lessons in each planet's voice (AP-22): character, tone and themes | `frontend/src/lib/planetVoice.ts` (2026-12-15) | Our own paraphrase of methods and symbolism; no translation quoted. Sanskrit verse checked at enjoylearningsanskrit.com (BPHS 3.12, accessed 2026-12-15); English readings consulted: R. Santhanam's BPHS translation (in copyright, not ingested) and V. Subrahmanya Sastri's Phaladeepika (2nd ed. 1950, wisdomlib; rights to verify) | BPHS edition and textual history not pinned (C-03); the nodes maxim's attribution varies; no expert review yet (G-7) |
 
 ## B. Research candidates (not ingested; rights to verify)
 

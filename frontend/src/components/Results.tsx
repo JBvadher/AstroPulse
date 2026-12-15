@@ -10,12 +10,14 @@ import { Quote } from "./Quote";
 import { Locked, Plans } from "./Plans";
 import { atLeast, usePlan } from "../lib/plan";
 import { AskChat } from "./AskChat";
+import { Now } from "./Now";
 
 // the numerology tab carries a lot of text, so it loads only when opened
 const Numerology = lazy(() => import("./Numerology"));
 
-type Tab = "chart" | "numbers" | "career" | "money" | "love" | "ask";
+type Tab = "now" | "chart" | "numbers" | "career" | "money" | "love" | "ask";
 const TABS: { id: Tab; label: string; short: string; icon: string; next: string }[] = [
+  { id: "now", label: "Now", short: "Now", icon: "⚡", next: "See what matters now" },
   { id: "chart", label: "Chart analysis", short: "Chart", icon: "🪐", next: "See chart analysis" },
   { id: "numbers", label: "Numerology", short: "Numbers", icon: "🔢", next: "See numerology" },
   { id: "career", label: "Career", short: "Career", icon: "💼", next: "See career" },
@@ -39,7 +41,7 @@ export function Results({ data, greet = false, actions, chartId, readOnly = fals
   const hello = useMemo(() => welcome(data), [data]);
   const notes = useMemo(() => insights(data), [data]);
   const guide = useMemo(() => periodGuide(data), [data]);
-  const [tab, setTab] = useState<Tab>("chart");
+  const [tab, setTab] = useState<Tab>("now");
   const live = usePlan();
   const level = live?.level ?? data.plan ?? "free";
   const paid = atLeast(level, "basic");
@@ -85,6 +87,7 @@ export function Results({ data, greet = false, actions, chartId, readOnly = fals
       </div>
 
       <div ref={panel} role="tabpanel" tabIndex={-1} className="tab-panel" aria-label={tabs.find((t) => t.id === tab)?.label}>
+      {tab === "now" && <Now data={data} />}
       {tab === "numbers" && <Suspense fallback={<p className="muted center">Counting your numbers…</p>}><Numerology date={natal.birth.local_iso.slice(0, 10)} name={natal.name} paid={paid} /></Suspense>}
       {tab === "ask" && <AskChat data={data} chartId={chartId ?? (data as Blueprint & { chart?: { user_id: string } }).chart?.user_id} />}
       {(tab === "career" || tab === "money" || tab === "love") && <LifeArea key={tab} data={data} kind={tab} paid={paid} />}

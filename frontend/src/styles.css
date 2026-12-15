@@ -1074,3 +1074,58 @@ button.sav-col:hover { transform: translateY(-3px); box-shadow: none; }
 .pay-rows { margin-top: 14px; }
 .pay-rows h4 { margin: 0 0 6px; font-size: 0.95rem; }
 .warn-text { color: #ffb86b; }
+
+/* ---------- Now tab and planet voices (AP-18, AP-22) ---------- */
+@media (max-width: 400px) { .tabs .t-short { font-size: 11px; letter-spacing: -.01em; } .tabs button { padding: 7px 1px; } }
+@media (max-width: 360px) {
+  .tabs { display: flex; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs button { flex: 1 0 46px; scroll-snap-align: start; }
+}
+.now-head h2 { margin: 0 0 6px; font-size: clamp(22px, 3.6vw, 30px); }
+.now-focus { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.now-focus .chip { cursor: default; }
+.now-theme { border-left: 3px solid var(--accent); }
+.now-theme[data-status="new"] { border-left-color: var(--accent2); }
+.now-theme[data-status="coming"] { border-left-color: var(--gold); }
+.now-theme h3 { margin: 6px 0 10px; font-size: clamp(18px, 2.8vw, 22px); line-height: 1.3; }
+.now-badge { display: inline-block; font: 600 11px var(--font); letter-spacing: .08em; text-transform: uppercase; color: var(--accent2); }
+.now-theme[data-status="coming"] .now-badge { color: var(--gold); }
+.now-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 20px; }
+.now-cols h4 { margin: 4px 0 6px; font-size: 14px; }
+.now-cols ul, .now-cols ol { margin: 0; padding-left: 20px; }
+.now-cols li { margin: 4px 0; line-height: 1.5; }
+.now-when { margin: 12px 0 4px; }
+.now-alt { font-style: italic; margin: 0 0 8px; }
+.now-revisit { display: flex; gap: 12px; align-items: flex-start; }
+.now-revisit p { margin: 0; }
+.now-sub { margin: 26px 0 4px; font-size: clamp(18px, 3vw, 22px); }
+.planet-voice blockquote { margin: 12px 0; padding: 4px 0 4px 16px; border-left: 2px solid var(--pv, var(--gold)); }
+.planet-voice blockquote p { margin: 8px 0; font-size: 16px; line-height: 1.6; }
+.pv-learn { font-weight: 600; color: var(--pv, var(--gold)); }
+.pv-head { display: flex; gap: 14px; align-items: center; }
+.pv-head h3 { margin: 0; }
+.pv-now { margin: 2px 0 0; color: var(--muted); }
+.pv-glyph { flex: none; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; font-size: 24px; color: #fff; background: radial-gradient(circle at 35% 30%, var(--pv, var(--gold)), rgba(0, 0, 0, .3)); box-shadow: 0 0 22px -6px var(--pv, var(--gold)); }
+.pv-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 18px; }
+.pv-grid h4 { margin: 6px 0; font-size: 14px; }
+.pv-grid ul { margin: 0; padding-left: 18px; } .pv-grid li { margin: 4px 0; line-height: 1.5; }
+.pv-more { margin: 4px 0 8px; }
+.planet-voice[data-planet="Sun"] { --pv: #ffb547; }
+.planet-voice[data-planet="Moon"] { --pv: #cfd8ff; }
+.planet-voice[data-planet="Mars"] { --pv: #ff6b5b; }
+.planet-voice[data-planet="Mercury"] { --pv: #4ade80; }
+.planet-voice[data-planet="Jupiter"] { --pv: #ffd36b; }
+.planet-voice[data-planet="Venus"] { --pv: #f9a8d4; }
+.planet-voice[data-planet="Saturn"] { --pv: #8fa3ff; }
+.planet-voice[data-planet="Rahu"] { --pv: #a78bfa; }
+.planet-voice[data-planet="Ketu"] { --pv: #94a3b8; }
+.planet-voice[data-planet="Ketu"] blockquote p { letter-spacing: .02em; }
+.chip-btn { background: rgba(139, 125, 255, .1); color: var(--ink); padding: 8px 14px; border-radius: 999px; font: 500 14px var(--font); border: 1px solid var(--line2); box-shadow: none; animation: none; min-height: 40px; }
+.chip-btn::after { display: none; }
+.chip-btn.on { background: rgba(139, 125, 255, .35); border-color: var(--accent); }
+@media (max-width: 760px) {
+  .now-cols, .pv-grid { grid-template-columns: 1fr; }
+  .planet-voice blockquote p { font-size: 15px; }
+}
+.pv-anchor { scroll-margin-top: 150px; }
