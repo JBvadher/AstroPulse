@@ -1158,3 +1158,12 @@ button.sav-col:hover { transform: translateY(-3px); box-shadow: none; }
 .hs-signals li { margin: 4px 0; line-height: 1.45; }
 .hs-signals li.ok span { color: var(--ok); font-weight: 700; } .hs-signals li.bad span { color: var(--warn); font-weight: 700; }
 @media (max-width: 760px) { .hs-grid { grid-template-columns: repeat(2, 1fr); } }
+/* ---------- planet voices read aloud ---------- */
+.pv-listen { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 12px 0 0; }
+.pv-play { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; min-height: 42px; border-radius: 999px; font: 600 14px var(--font); color: #fff; background: radial-gradient(circle at 30% 30%, var(--pv, var(--gold)), rgba(20, 16, 50, .9)); border: 1px solid var(--pv, var(--gold)); box-shadow: 0 0 20px -8px var(--pv, var(--gold)); animation: none; }
+.pv-play::after { display: none; }
+.pv-play.on { animation: pvpulse 1.6s ease-in-out infinite; }
+@keyframes pvpulse { 50% { box-shadow: 0 0 30px -2px var(--pv, var(--gold)); } }
+@media (prefers-reduced-motion: reduce) { .pv-play.on { animation: none; } }
+.pv-sound { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; }
+.pv-sound input { width: 18px; height: 18px; accent-color: var(--accent); }
